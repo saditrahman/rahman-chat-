@@ -1,0 +1,385 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		27C18F4CC1A154920B1AC159 /* Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642AC7EB2B3CBDE5BF4597AB /* Calls.swift */; };
+		316A92BE1FCCF0FF5ECAB375 /* spark.gif in Resources */ = {isa = PBXBuildFile; fileRef = 0E288278D75A0CC196A71397 /* spark.gif */; };
+		32B49944B199C3707E8686D0 /* Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9CD6D346FBA6163627794B /* Privacy.swift */; };
+		3E09613EF45224CB7DFEAD3E /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = C529E2FF402F03383F8E19FE /* WebRTC */; };
+		441480368D63EB55770ECE07 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC0F7F593983EDDD884C0B8 /* Sheets.swift */; };
+		4FFF9E4B8DD5719D11D75775 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 943193FD57FCB9B6D659E01F /* Conversation.swift */; };
+		6B5F79694BB3279B43366C66 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D471931B57C9C0F4F2A70A70 /* Assets.xcassets */; };
+		76B2881C3E6DCCBDDA7F8502 /* RahmanChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */; };
+		7F49AA0C63B02E7037194849 /* party.gif in Resources */ = {isa = PBXBuildFile; fileRef = 7FB165E4DC670DC32BC2E7F8 /* party.gif */; };
+		9CAAF0CA9AC48ECA52211EF9 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF1A49986B803C75B57D5446 /* ChatStore.swift */; };
+		A4A2F6EC42DC574845037B75 /* hello.gif in Resources */ = {isa = PBXBuildFile; fileRef = 84ED7FAE408C07B599025357 /* hello.gif */; };
+		C07377C6D3EB735A5717422B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239723F33BD92A8C74AD38A2 /* Models.swift */; };
+		D397CE112C3612AA68BB37BC /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2676534C576B805153C1B0D /* Inbox.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0E288278D75A0CC196A71397 /* spark.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = spark.gif; sourceTree = "<group>"; };
+		0FC0F7F593983EDDD884C0B8 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RahmanChatApp.swift; sourceTree = "<group>"; };
+		239723F33BD92A8C74AD38A2 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		642AC7EB2B3CBDE5BF4597AB /* Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Calls.swift; sourceTree = "<group>"; };
+		7FB165E4DC670DC32BC2E7F8 /* party.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = party.gif; sourceTree = "<group>"; };
+		84ED7FAE408C07B599025357 /* hello.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = hello.gif; sourceTree = "<group>"; };
+		943193FD57FCB9B6D659E01F /* Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Conversation.swift; sourceTree = "<group>"; };
+		B5D15C62274996C117ED04E8 /* RahmanChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RahmanChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D2676534C576B805153C1B0D /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
+		D471931B57C9C0F4F2A70A70 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DA9CD6D346FBA6163627794B /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
+		EF1A49986B803C75B57D5446 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6346951DDB5405D6689D908F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E09613EF45224CB7DFEAD3E /* WebRTC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1E02DBED98D2186244341EC8 /* Media */ = {
+			isa = PBXGroup;
+			children = (
+				84ED7FAE408C07B599025357 /* hello.gif */,
+				7FB165E4DC670DC32BC2E7F8 /* party.gif */,
+				0E288278D75A0CC196A71397 /* spark.gif */,
+			);
+			path = Media;
+			sourceTree = "<group>";
+		};
+		5480707D9CE9BCCBA539A616 = {
+			isa = PBXGroup;
+			children = (
+				6B913975BA356F3B4B27B3B1 /* RahmanChat */,
+				6ECDA7BD546218A39106025F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6B913975BA356F3B4B27B3B1 /* RahmanChat */ = {
+			isa = PBXGroup;
+			children = (
+				D471931B57C9C0F4F2A70A70 /* Assets.xcassets */,
+				642AC7EB2B3CBDE5BF4597AB /* Calls.swift */,
+				EF1A49986B803C75B57D5446 /* ChatStore.swift */,
+				943193FD57FCB9B6D659E01F /* Conversation.swift */,
+				D2676534C576B805153C1B0D /* Inbox.swift */,
+				239723F33BD92A8C74AD38A2 /* Models.swift */,
+				DA9CD6D346FBA6163627794B /* Privacy.swift */,
+				10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */,
+				0FC0F7F593983EDDD884C0B8 /* Sheets.swift */,
+				1E02DBED98D2186244341EC8 /* Media */,
+			);
+			path = RahmanChat;
+			sourceTree = "<group>";
+		};
+		6ECDA7BD546218A39106025F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B5D15C62274996C117ED04E8 /* RahmanChat.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DCA81AE817068602FA339BF5 /* RahmanChat */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 62E952231E434F7BE9DEF580 /* Build configuration list for PBXNativeTarget "RahmanChat" */;
+			buildPhases = (
+				413144ECF748A089964024FC /* Sources */,
+				463A6BF18AA68BE7A9DFDC0D /* Resources */,
+				6346951DDB5405D6689D908F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RahmanChat;
+			packageProductDependencies = (
+				C529E2FF402F03383F8E19FE /* WebRTC */,
+			);
+			productName = RahmanChat;
+			productReference = B5D15C62274996C117ED04E8 /* RahmanChat.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		47B7B7947F9FCCDD0AF1AF9E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 886C1431FC4F70A746855309 /* Build configuration list for PBXProject "RahmanChat" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 5480707D9CE9BCCBA539A616;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				85C73667FD9904F9007B1D5A /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6ECDA7BD546218A39106025F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DCA81AE817068602FA339BF5 /* RahmanChat */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		463A6BF18AA68BE7A9DFDC0D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6B5F79694BB3279B43366C66 /* Assets.xcassets in Resources */,
+				A4A2F6EC42DC574845037B75 /* hello.gif in Resources */,
+				7F49AA0C63B02E7037194849 /* party.gif in Resources */,
+				316A92BE1FCCF0FF5ECAB375 /* spark.gif in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		413144ECF748A089964024FC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				27C18F4CC1A154920B1AC159 /* Calls.swift in Sources */,
+				9CAAF0CA9AC48ECA52211EF9 /* ChatStore.swift in Sources */,
+				4FFF9E4B8DD5719D11D75775 /* Conversation.swift in Sources */,
+				D397CE112C3612AA68BB37BC /* Inbox.swift in Sources */,
+				C07377C6D3EB735A5717422B /* Models.swift in Sources */,
+				32B49944B199C3707E8686D0 /* Privacy.swift in Sources */,
+				76B2881C3E6DCCBDDA7F8502 /* RahmanChatApp.swift in Sources */,
+				441480368D63EB55770ECE07 /* Sheets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		56E3B72BE0BC9BA3898DD9E4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		9AD8DF0D29B141E34C618CFD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rahman.rahmanchat;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9B1684E54EB4AAE46D6A7CD7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		FD393D4F0D82D8D7D4BCEA9D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rahman.rahmanchat;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		62E952231E434F7BE9DEF580 /* Build configuration list for PBXNativeTarget "RahmanChat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9AD8DF0D29B141E34C618CFD /* Debug */,
+				FD393D4F0D82D8D7D4BCEA9D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		886C1431FC4F70A746855309 /* Build configuration list for PBXProject "RahmanChat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9B1684E54EB4AAE46D6A7CD7 /* Debug */,
+				56E3B72BE0BC9BA3898DD9E4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		85C73667FD9904F9007B1D5A /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {
+				kind = exactVersion;
+				version = 158.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C529E2FF402F03383F8E19FE /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 85C73667FD9904F9007B1D5A /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 47B7B7947F9FCCDD0AF1AF9E /* Project object */;
+}

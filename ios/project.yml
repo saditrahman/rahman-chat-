@@ -1,0 +1,37 @@
+name: RahmanChat
+options:
+  bundleIdPrefix: com.rahman
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 158.0.0
+targets:
+  RahmanChat:
+    type: application
+    platform: iOS
+    sources: [RahmanChat]
+    dependencies:
+      - package: WebRTC
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Rahman Chat
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Rahman Chat uses the camera when you join a video call.
+        NSMicrophoneUsageDescription: Rahman Chat uses your microphone for calls and voice messages.
+        NSLocationWhenInUseUsageDescription: Rahman Chat reads your location only when you choose to send it.
+        NSLocalNetworkUsageDescription: Rahman Chat uses your local network to connect to a development server or a call participant.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rahman.rahmanchat
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"

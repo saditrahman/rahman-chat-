@@ -1,13 +1,13 @@
 {
   "name": "rahman-chat",
   "version": "1.0.0",
-  "description": "Invite-only chat with browser-side encryption and WebRTC video",
+  "description": "API for the native Rahman Chat iOS app",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "demo": "node server.js --demo",
     "invite": "node server.js --invite",
-    "check": "node --check server.js && node --check public/app.js && node --check public/crypto.js && node --check public/calls.js"
+    "check": "node --check server.js"
   },
   "repository": {
     "type": "git",
@@ -21,8 +21,6 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
-    "helmet": "^8.3.0",
-    "lucide-static": "^1.88.0",
     "mongodb": "^7.10.0"
   },
   "type": "module",

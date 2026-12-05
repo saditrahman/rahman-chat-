@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import express from 'express';
-import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { MongoClient } from 'mongodb';
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -47,8 +46,8 @@ const makeHash = (value, salt) => scryptSync(value,salt,32).toString('hex');
 const emailValid = value => text(value,254) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const check = (value, row) => timingSafeEqual(Buffer.from(row.hash,'hex'),Buffer.from(makeHash(value,row.salt),'hex'));
 const dummy = {hash:'0'.repeat(64),salt:token()};
-const boxValid = (box, ids) => box && text(box.iv,32) && text(box.data,7200000) && text(box.sig,128) && box.keys &&
-  Object.keys(box.keys).length === ids.length && ids.every(id => text(box.keys[id],512));
+const boxValid = (box, ids) => box && text(box.ephemeral,64) && text(box.iv,32) && text(box.data,7200000) && text(box.sig,128) && box.keys &&
+  Object.keys(box.keys).length === ids.length && ids.every(id => text(box.keys[id],128));
 const view = ({_id,name,avatar,bio,key}) => ({id:_id,name,avatar,bio,key});
 const dir = () => list('users',{},()=>true,{name:1});
 const createUser = async (email,name) => {
@@ -76,11 +75,6 @@ if (demo) {
 const app = express();
 app.disable('x-powered-by');
 if (!demo) app.set('trust proxy',1);
-app.use(helmet({contentSecurityPolicy:{directives:{
-  defaultSrc:["'self'"], imgSrc:["'self'","blob:","data:"], mediaSrc:["'self'","blob:"],
-  scriptSrc:["'self'"], styleSrc:["'self'"], connectSrc:["'self'"], objectSrc:["'none'"],
-  upgradeInsecureRequests: demo ? null : []
-}}, strictTransportSecurity: demo ? false : undefined}));
 app.use('/api', (req,res,next) => {
   res.set('Cache-Control','no-store');
   if (req.method !== 'GET' && req.get('origin') !== origin) return res.sendStatus(403);
@@ -88,20 +82,17 @@ app.use('/api', (req,res,next) => {
 });
 app.use('/api', express.json({limit:'8mb'}));
 const limit = rateLimit({windowMs:15*60*1000,limit:40,standardHeaders:'draft-7',legacyHeaders:false});
-const cookieName = demo ? 'rahman_demo' : '__Host-rahman';
-const cookie = {httpOnly:true,secure:!demo,sameSite:'strict',path:'/'};
 async function session(res,user) {
   const id = token();
   const duration = 60*60*24*30;
   await put('sessions',{_id:digest(id),user:user._id,version:user.version,expires:expires(duration)});
-  res.cookie(cookieName,id,{...cookie,maxAge:duration*1000});
-  res.json({user:view(user),vault:user.vault});
+  res.json({user:view(user),vault:user.vault,token:id});
 }
 app.post('/api/login',limit,async (req,res) => {
   const {email,auth,invite,key,vault} = req.body;
   if (!emailValid(email) || !secret(auth)) return res.status(400).json({error:'Check your email and password.'});
   const user = await get('users',email.toLowerCase());
-  if (user?.invite && secret(invite) && user.invite === digest(invite) && key?.kty === 'RSA' && text(key.n,600) && key.e === 'AQAB' && key.sign?.crv === 'P-256' && text(key.sign.x,64) && text(key.sign.y,64) && text(vault,10000)) {
+  if (user?.invite && secret(invite) && user.invite === digest(invite) && text(key?.exchange,44) && text(key?.signing,44) && text(vault,10000)) {
     const data = {invite:null,key,vault,hash:makeHash(auth,user.salt)};
     if (await patch('users',user._id,data,{invite:user.invite})) return session(res,{...user,...data});
   }
@@ -110,7 +101,7 @@ app.post('/api/login',limit,async (req,res) => {
   await session(res,user);
 });
 app.use('/api',async (req,res,next) => {
-  const id = (req.headers.cookie || '').split(/;\s*/).find(part=>part.startsWith(cookieName+'='))?.split('=')[1];
+  const id = req.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
   const current = secret(id) && await get('sessions',digest(id));
   const user = current && current.expires > new Date() && await get('users',current.user);
   if (!user || user.version !== current.version) return res.status(401).json({error:'Sign in to continue.'});
@@ -121,7 +112,7 @@ app.use('/api',async (req,res,next) => {
 app.get('/api/me',(req,res)=>res.json({user:view(req.user),vault:req.user.vault}));
 app.post('/api/logout',async (req,res)=>{
   await del('sessions',req.sessionId);
-  res.clearCookie(cookieName,cookie).sendStatus(204);
+  res.sendStatus(204);
 });
 app.patch('/api/profile',async (req,res)=>{
   const {name,bio,avatar} = req.body;
@@ -207,7 +198,7 @@ app.delete('/api/stories/:id',async(req,res)=>{
 app.post('/api/chats/:id/signal',async (req,res)=>{
   const {to,call,type,data} = req.body;
   if (to===req.user._id || !req.chat.members.includes(to) || !text(call,64) ||
-    !['invite','join','offer','answer','ice','leave','decline'].includes(type) ||
+    !['invite','join','ready','offer','answer','ice','leave','decline'].includes(type) ||
     !boxValid(data,[to]) || data.data.length > 64000) return res.sendStatus(400);
   await put('signals',{_id:token(),to,from:req.user._id,chat:req.chat._id,call,type,data:data??null,time:Date.now(),expires:expires(90)});
   res.sendStatus(202);
@@ -234,8 +225,7 @@ app.get('/api/ice',async(req,res)=>{
   if (!Array.isArray(result.ice_servers)) return res.sendStatus(503);
   res.json(result.ice_servers.map(({urls,url,username,credential})=>({urls:urls||url,username,credential})));
 });
-app.use('/icons',express.static('node_modules/lucide-static/icons',{immutable:true,maxAge:'1d'}));
-app.use(express.static('public'));
+app.get('/health', (req,res)=>res.json({service:'Rahman Chat',client:'iOS'}));
 app.use((error,req,res,next)=>{
   if (res.headersSent) return next(error);
   console.error(error.name);
