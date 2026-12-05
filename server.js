@@ -1,0 +1,252 @@
+import 'dotenv/config';
+import express from 'express';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { MongoClient } from 'mongodb';
+import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
+
+const demo = process.argv.includes('--demo');
+const port = Number(process.env.PORT || 3000);
+const origin = demo ? `http://localhost:${port}` : process.env.APP_ORIGIN;
+if (!demo && (!process.env.MONGODB_URI || !origin || new URL(origin).origin !== origin || !origin.startsWith('https://'))) {
+  throw Error('Set MONGODB_URI and APP_ORIGIN (an HTTPS origin) before running.');
+}
+const client = demo ? null : await new MongoClient(process.env.MONGODB_URI).connect();
+const db = client?.db(process.env.MONGODB_DATABASE || 'rahman_chat');
+const tables = new Map();
+const table = name => {
+  if (!tables.has(name)) tables.set(name, new Map());
+  return tables.get(name);
+};
+const get = async (name, id) => db ? db.collection(name).findOne({_id:id}) : table(name).get(id);
+const put = async (name, row) => db ? db.collection(name).insertOne(row) : table(name).set(row._id, row);
+const patch = async (name, id, data, match = {}) => {
+  if (db) return (await db.collection(name).updateOne({_id:id,...match}, {$set:data})).modifiedCount;
+  const row = table(name).get(id);
+  if (!row || !Object.entries(match).every(([key,value]) => row[key] === value)) return 0;
+  table(name).set(id, {...row,...data});
+  return 1;
+};
+const del = async (name, id) => db ? db.collection(name).deleteOne({_id:id}) : table(name).delete(id);
+const list = async (name, query, test, sort, limit=100) => db ?
+  db.collection(name).find(query).sort(sort).limit(limit).toArray() :
+  Array.from(table(name).values()).filter(test).sort((a,b) => {
+    for (const [key, direction] of Object.entries(sort)) {
+      if (a[key] < b[key]) return -direction;
+      if (a[key] > b[key]) return direction;
+    }
+    return 0;
+  }).slice(0,limit);
+const token = () => randomBytes(32).toString('hex');
+const digest = value => createHash('sha256').update(value).digest('hex');
+const secret = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const text = (value, size) => typeof value === 'string' && value.length <= size;
+const expires = seconds => new Date(Date.now()+seconds*1000);
+const makeHash = (value, salt) => scryptSync(value,salt,32).toString('hex');
+const emailValid = value => text(value,254) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const check = (value, row) => timingSafeEqual(Buffer.from(row.hash,'hex'),Buffer.from(makeHash(value,row.salt),'hex'));
+const dummy = {hash:'0'.repeat(64),salt:token()};
+const boxValid = (box, ids) => box && text(box.iv,32) && text(box.data,7200000) && text(box.sig,128) && box.keys &&
+  Object.keys(box.keys).length === ids.length && ids.every(id => text(box.keys[id],512));
+const view = ({_id,name,avatar,bio,key}) => ({id:_id,name,avatar,bio,key});
+const dir = () => list('users',{},()=>true,{name:1});
+const createUser = async (email,name) => {
+  const invite = token();
+  await put('users',{_id:email,name,avatar:'',bio:'',salt:token(),hash:'',invite:digest(invite),version:0});
+  return invite;
+};
+if (db) {
+  await Promise.all(['sessions','stories','signals'].map(name => db.collection(name).createIndex({expires:1},{expireAfterSeconds:0})));
+  await db.collection('messages').createIndex({chat:1,time:-1,_id:-1});
+}
+if (process.argv.includes('--invite')) {
+  const [, , , email, ...name] = process.argv;
+  if (!emailValid(email) || !name.join(' ').trim() || name.join(' ').length > 60) throw Error('Usage: npm run invite -- member@example.com "Display name"');
+  console.log('One-time invitation code:', await createUser(email.toLowerCase(),name.join(' ')));
+  await client.close();
+  process.exit();
+}
+if (demo) {
+  for (const [local,name] of Object.entries({alex:'Alex Morgan',maya:'Maya Chen',jordan:'Jordan Lee',sam:'Sam Rivera',taylor:'Taylor Reed'})) {
+    const email = local+'@example.com';
+    console.log(email,await createUser(email,name));
+  }
+}
+const app = express();
+app.disable('x-powered-by');
+if (!demo) app.set('trust proxy',1);
+app.use(helmet({contentSecurityPolicy:{directives:{
+  defaultSrc:["'self'"], imgSrc:["'self'","blob:","data:"], mediaSrc:["'self'","blob:"],
+  scriptSrc:["'self'"], styleSrc:["'self'"], connectSrc:["'self'"], objectSrc:["'none'"],
+  upgradeInsecureRequests: demo ? null : []
+}}, strictTransportSecurity: demo ? false : undefined}));
+app.use('/api', (req,res,next) => {
+  res.set('Cache-Control','no-store');
+  if (req.method !== 'GET' && req.get('origin') !== origin) return res.sendStatus(403);
+  next();
+});
+app.use('/api', express.json({limit:'8mb'}));
+const limit = rateLimit({windowMs:15*60*1000,limit:40,standardHeaders:'draft-7',legacyHeaders:false});
+const cookieName = demo ? 'rahman_demo' : '__Host-rahman';
+const cookie = {httpOnly:true,secure:!demo,sameSite:'strict',path:'/'};
+async function session(res,user) {
+  const id = token();
+  const duration = 60*60*24*30;
+  await put('sessions',{_id:digest(id),user:user._id,version:user.version,expires:expires(duration)});
+  res.cookie(cookieName,id,{...cookie,maxAge:duration*1000});
+  res.json({user:view(user),vault:user.vault});
+}
+app.post('/api/login',limit,async (req,res) => {
+  const {email,auth,invite,key,vault} = req.body;
+  if (!emailValid(email) || !secret(auth)) return res.status(400).json({error:'Check your email and password.'});
+  const user = await get('users',email.toLowerCase());
+  if (user?.invite && secret(invite) && user.invite === digest(invite) && key?.kty === 'RSA' && text(key.n,600) && key.e === 'AQAB' && key.sign?.crv === 'P-256' && text(key.sign.x,64) && text(key.sign.y,64) && text(vault,10000)) {
+    const data = {invite:null,key,vault,hash:makeHash(auth,user.salt)};
+    if (await patch('users',user._id,data,{invite:user.invite})) return session(res,{...user,...data});
+  }
+  const valid = check(auth,user?.hash ? user : dummy);
+  if (!user?.hash || !valid) return res.status(401).json({error:'Sign-in failed. Check your credentials or invitation code.'});
+  await session(res,user);
+});
+app.use('/api',async (req,res,next) => {
+  const id = (req.headers.cookie || '').split(/;\s*/).find(part=>part.startsWith(cookieName+'='))?.split('=')[1];
+  const current = secret(id) && await get('sessions',digest(id));
+  const user = current && current.expires > new Date() && await get('users',current.user);
+  if (!user || user.version !== current.version) return res.status(401).json({error:'Sign in to continue.'});
+  req.user = user;
+  req.sessionId = current._id;
+  next();
+});
+app.get('/api/me',(req,res)=>res.json({user:view(req.user),vault:req.user.vault}));
+app.post('/api/logout',async (req,res)=>{
+  await del('sessions',req.sessionId);
+  res.clearCookie(cookieName,cookie).sendStatus(204);
+});
+app.patch('/api/profile',async (req,res)=>{
+  const {name,bio,avatar} = req.body;
+  if (!text(name,60) || !name.trim() || !text(bio,200) || !text(avatar,400000) ||
+    (avatar && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatar))) return res.sendStatus(400);
+  await patch('users',req.user._id,{name:name.trim(),bio,avatar});
+  res.sendStatus(204);
+});
+app.post('/api/password',limit,async (req,res)=>{
+  const {current,auth,vault} = req.body;
+  if (!secret(current) || !secret(auth) || !text(vault,10000) || !check(current,req.user)) return res.status(400).json({error:'Check your current password.'});
+  const salt = token();
+  const data = {salt,hash:makeHash(auth,salt),vault,version:req.user.version+1};
+  if (!await patch('users',req.user._id,data,{version:req.user.version})) return res.sendStatus(409);
+  await del('sessions',req.sessionId);
+  await session(res,{...req.user,...data});
+});
+app.get('/api/directory',async (req,res)=>res.json((await dir()).map(view)));
+app.get('/api/chats',async (req,res)=>{
+  const id = req.user._id;
+  res.json(await list('chats',{members:id},row=>row.members.includes(id),{updated:-1}));
+});
+app.post('/api/chats',async (req,res)=>{
+  const {members,name} = req.body;
+  if (!Array.isArray(members) || members.length < 1 || members.length > 4 || !members.every(emailValid)) return res.sendStatus(400);
+  const ids = [...new Set([...members,req.user._id])].sort();
+  if (ids.length < 2 || (ids.length > 2 && (!text(name,60) || !name.trim()))) return res.sendStatus(400);
+  const directory = await dir();
+  if (!ids.every(id=>directory.some(user=>user._id===id))) return res.sendStatus(400);
+  const id = ids.length === 2 ? digest(JSON.stringify(ids)) : token();
+  const row = {_id:id,name:ids.length===2?'':name.trim(),members:ids,updated:Date.now()};
+  if (!await get('chats',id)) {
+    try { await put('chats',row); } catch (error) { if(error.code!==11000) throw error; }
+  }
+  res.json(await get('chats',id));
+});
+app.use('/api/chats/:id',async (req,res,next)=>{
+  const chat = await get('chats',req.params.id);
+  if (!chat?.members.includes(req.user._id)) return res.sendStatus(404);
+  req.chat = chat;
+  next();
+});
+app.get('/api/chats/:id/messages',async (req,res)=>{
+  const chat = req.chat._id;
+  const {before,after,cursor,latest} = req.query;
+  const cutoff = Number(before ?? after);
+  const newer = after !== undefined;
+  const bounded = before !== undefined || newer;
+  if ((newer && before !== undefined) || (bounded && (!secret(cursor) || !Number.isSafeInteger(cutoff)))) return res.sendStatus(400);
+  const op = newer ? '$gt' : '$lt';
+  const direction = newer ? 1 : -1;
+  const range = bounded ? {$or:[{time:{[op]:cutoff}},{time:cutoff,_id:{[op]:cursor}}]} : {};
+  const compare = (a,b) => newer ? a>b : a<b;
+  const rows = await list('messages',{chat,...range},row=>row.chat===chat && (
+    !bounded || compare(row.time,cutoff) || row.time===cutoff && compare(row._id,cursor)
+  ),{time:direction,_id:direction},latest==='1'?1:20);
+  res.json(newer?rows:rows.reverse());
+});
+app.post('/api/chats/:id/messages',async (req,res)=>{
+  if (!boxValid(req.body.box,req.chat.members)) return res.sendStatus(400);
+  const row = {_id:token(),chat:req.chat._id,from:req.user._id,time:Date.now(),box:req.body.box};
+  await put('messages',row);
+  if (db) await db.collection('chats').updateOne({_id:row.chat},{$max:{updated:row.time}});
+  else await patch('chats',row.chat,{updated:row.time});
+  res.status(201).json(row);
+});
+app.get('/api/stories',async (req,res)=>{
+  const now = new Date();
+  res.json(await list('stories',{expires:{$gt:now},audience:req.user._id},row=>row.expires>now && row.audience.includes(req.user._id),{time:1}));
+});
+app.post('/api/stories',async (req,res)=>{
+  const audience = (await dir()).filter(row=>row.key).map(row=>row._id);
+  if (!text(req.body.nonce,36) || !boxValid(req.body.box,audience)) return res.sendStatus(400);
+  await put('stories',{_id:token(),from:req.user._id,box:req.body.box,nonce:req.body.nonce,audience,time:Date.now(),expires:expires(86400)});
+  res.sendStatus(201);
+});
+app.delete('/api/stories/:id',async(req,res)=>{
+  const story=await get('stories',req.params.id);
+  if (story?.from!==req.user._id) return res.sendStatus(404);
+  await del('stories',story._id);
+  res.sendStatus(204);
+});
+app.post('/api/chats/:id/signal',async (req,res)=>{
+  const {to,call,type,data} = req.body;
+  if (to===req.user._id || !req.chat.members.includes(to) || !text(call,64) ||
+    !['invite','join','offer','answer','ice','leave','decline'].includes(type) ||
+    !boxValid(data,[to]) || data.data.length > 64000) return res.sendStatus(400);
+  await put('signals',{_id:token(),to,from:req.user._id,chat:req.chat._id,call,type,data:data??null,time:Date.now(),expires:expires(90)});
+  res.sendStatus(202);
+});
+app.get('/api/signals',async(req,res)=>{
+  const now = new Date(), to = req.user._id;
+  res.json(await list('signals',{to,expires:{$gt:now}},row=>row.to===to && row.expires>now,{time:1,_id:1}));
+});
+app.post('/api/signals/ack',async(req,res)=>{
+  const {id}=req.body;
+  if (secret(id) && (await get('signals',id))?.to===req.user._id) await del('signals',id);
+  res.sendStatus(204);
+});
+app.get('/api/ice',async(req,res)=>{
+  const {TWILIO_ACCOUNT_SID:sid,TWILIO_AUTH_TOKEN:auth}=process.env;
+  if (!sid || !auth) return res.json([]);
+  if (!/^AC[a-f0-9]{32}$/i.test(sid)) return res.sendStatus(503);
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Tokens.json`,{
+    method:'POST',headers:{Authorization:'Basic '+Buffer.from(sid+':'+auth).toString('base64')},
+    body:new URLSearchParams({Ttl:'3600'}),signal:AbortSignal.timeout(6000)
+  });
+  if (!response.ok) return res.sendStatus(503);
+  const result = await response.json();
+  if (!Array.isArray(result.ice_servers)) return res.sendStatus(503);
+  res.json(result.ice_servers.map(({urls,url,username,credential})=>({urls:urls||url,username,credential})));
+});
+app.use('/icons',express.static('node_modules/lucide-static/icons',{immutable:true,maxAge:'1d'}));
+app.use(express.static('public'));
+app.use((error,req,res,next)=>{
+  if (res.headersSent) return next(error);
+  console.error(error.name);
+  const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500;
+  res.status(status).json({error:status===413?'This file is too large.':status===400?'Invalid request.':'Something went wrong. Try again.'});
+});
+if (demo) {
+  setInterval(()=>{
+    for (const name of ['stories','sessions','signals']) {
+      for (const row of table(name).values()) if (row.expires <= new Date()) table(name).delete(row._id);
+    }
+  },60000).unref();
+}
+app.listen(port,'127.0.0.1',()=>console.log(`Rahman Chat listening at http://localhost:${port}`));
