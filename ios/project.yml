@@ -23,6 +23,15 @@ targets:
       properties:
         CFBundleDisplayName: Rahman Chat
         UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Rahman Chat uses the camera when you join a video call.
         NSMicrophoneUsageDescription: Rahman Chat uses your microphone for calls and voice messages.
         NSLocationWhenInUseUsageDescription: Rahman Chat reads your location only when you choose to send it.
