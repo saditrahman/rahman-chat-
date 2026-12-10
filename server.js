@@ -215,14 +215,21 @@ app.post('/api/signals/ack',async(req,res)=>{
   res.sendStatus(204);
 });
 app.get('/api/ice',async(req,res)=>{
-  const {TWILIO_ACCOUNT_SID:sid,TWILIO_AUTH_TOKEN:auth}=process.env;
-  if (!sid || !auth) return res.json([]);
-  if (!/^AC[a-f0-9]{32}$/i.test(sid)) return res.sendStatus(503);
+  const {
+    TWILIO_ACCOUNT_SID: sid, TWILIO_API_KEY: key, TWILIO_API_SECRET: secret,
+    TWILIO_AUTH_TOKEN: auth
+  } = process.env;
+  if (!(sid || key || secret || auth)) return res.json([]);
+  const usingKey = Boolean(key || secret);
+  if (!/^AC[a-f0-9]{32}$/i.test(sid) || (usingKey ? !/^SK[a-f0-9]{32}$/i.test(key) || !secret : !auth)) {
+    return res.status(503).json({error:'The call relay is not configured correctly.'});
+  }
+  const credentials = usingKey ? [key, secret] : [sid, auth];
   const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Tokens.json`,{
-    method:'POST',headers:{Authorization:'Basic '+Buffer.from(sid+':'+auth).toString('base64')},
+    method:'POST',headers:{Authorization:'Basic '+Buffer.from(credentials.join(':')).toString('base64')},
     body:new URLSearchParams({Ttl:'3600'}),signal:AbortSignal.timeout(6000)
   });
-  if (!response.ok) return res.sendStatus(503);
+  if (!response.ok) return res.status(503).json({error:'The call relay could not issue a token.'});
   const result = await response.json();
   if (!Array.isArray(result.ice_servers)) return res.sendStatus(503);
   res.json(result.ice_servers.map(({urls,url,username,credential})=>({urls:urls||url,username,credential})));

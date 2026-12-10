@@ -37,7 +37,7 @@ Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000
    ```
 
 4. Share the server address, invited email, and code through a private channel. The member enters them in the app. Once activated, they use email and password and can update their password, display name, bio, and profile picture.
-5. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` to provide short-lived TURN credentials for calls across different networks. Direct local connectivity can work without them. See [Twilio Network Traversal Service](https://www.twilio.com/docs/stun-turn/api).
+5. Set `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY` (the Key SID), and `TWILIO_API_SECRET` to provide short-lived TURN credentials for calls across different networks. Direct local connectivity can work without them. See [Twilio Network Traversal Service](https://www.twilio.com/docs/stun-turn/api).
 
 Project settings leave credentials blank. Provision the iOS backend against a fresh database. The earlier web prototype used different authentication and encryption formats and its accounts and archived messages do not migrate automatically.
 
