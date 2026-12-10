@@ -7,9 +7,11 @@ import { createInterface } from 'node:readline/promises';
 
 const demo = process.argv.includes('--demo');
 const port = Number(process.env.PORT || 3000);
-const origin = demo ? `http://localhost:${port}` : process.env.APP_ORIGIN;
-if (!demo && (!process.env.MONGODB_URI || !origin || new URL(origin).origin !== origin || !origin.startsWith('https://'))) {
-  throw Error('Set MONGODB_URI and APP_ORIGIN (an HTTPS origin) before running.');
+const localOrigin = new URL(`http://localhost:${port}`).origin;
+const origin = demo ? localOrigin : process.env.APP_ORIGIN;
+const local = origin === localOrigin;
+if (!demo && (!process.env.MONGODB_URI || !origin || new URL(origin).origin !== origin || (!local && !origin.startsWith('https://')))) {
+  throw Error('Set MONGODB_URI and APP_ORIGIN to an HTTPS origin or the localhost URL for this port.');
 }
 const client = demo ? null : await new MongoClient(process.env.MONGODB_URI).connect();
 const db = client?.db(process.env.MONGODB_DATABASE || 'rahman_chat');
@@ -74,7 +76,7 @@ if (demo) {
 }
 const app = express();
 app.disable('x-powered-by');
-if (!demo) app.set('trust proxy',1);
+if (!local) app.set('trust proxy',1);
 app.use('/api', (req,res,next) => {
   res.set('Cache-Control','no-store');
   if (req.method !== 'GET' && req.get('origin') !== origin) return res.sendStatus(403);

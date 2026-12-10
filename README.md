@@ -22,6 +22,10 @@ npm run demo
 
 Run the app in Simulator and enter `http://localhost:3000` as the server address. Choose **I have an invitation**, enter a demo email and its printed code, and set a password of at least 12 characters. Invite codes and demo data reset when the process stops. To test separate accounts at the same time, launch the app on two simulators.
 
+## Test locally with MongoDB
+
+Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000`. Run `npm start` and create an invitation with the command below. In the iOS Simulator, run a Debug build and use that same localhost address. The API binds to loopback. Use an HTTPS origin for testing from a separate physical device.
+
 ## Host your private circle
 
 1. Copy `.env.example` to `.env`. Set `MONGODB_URI` and `APP_ORIGIN`, for example `https://chat.example.com`. Keep `.env` private.
