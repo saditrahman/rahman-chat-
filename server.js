@@ -8,7 +8,9 @@ import { createInterface } from 'node:readline/promises';
 const demo = process.argv.includes('--demo');
 const port = Number(process.env.PORT || 3000);
 const localOrigin = new URL(`http://localhost:${port}`).origin;
-const origin = demo ? localOrigin : process.env.APP_ORIGIN;
+const renderOrigin = process.env.RENDER_EXTERNAL_URL;
+const origin = demo ? localOrigin : process.env.APP_ORIGIN || renderOrigin;
+const host = !demo && renderOrigin ? '0.0.0.0' : '127.0.0.1';
 const local = origin === localOrigin;
 if (!demo && (!process.env.MONGODB_URI || !origin || new URL(origin).origin !== origin || (!local && !origin.startsWith('https://')))) {
   throw Error('Set MONGODB_URI and APP_ORIGIN to an HTTPS origin or the localhost URL for this port.');
@@ -248,4 +250,4 @@ if (demo) {
     }
   },60000).unref();
 }
-app.listen(port,'127.0.0.1',()=>console.log(`Rahman Chat listening at http://localhost:${port}`));
+app.listen(port,host,()=>console.log(`Rahman Chat listening on ${host}:${port}`));

@@ -41,6 +41,10 @@ Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000
 
 Project settings leave credentials blank. Provision the iOS backend against a fresh database. The earlier web prototype used different authentication and encryption formats and its accounts and archived messages do not migrate automatically.
 
+## Deploy on Render
+
+Create a Node Web Service from this repository's `main` branch. Use `npm ci` as the build command, `npm start` as the start command, and `/health` as the health check path. Render provides the port and HTTPS origin. Set `MONGODB_URI` and the Twilio variables in the service's environment settings. If Atlas restricts connections by IP, add the service's Render outbound CIDR ranges to the Atlas project access list. Use the service's HTTPS URL as the server address in the iOS app.
+
 ## Using the app
 
 - Search for members and recent chats. Groups can include up to five people total.
