@@ -96,11 +96,6 @@ struct LoginScreen: View {
                             .accessibilityAddTraits(.isHeader)
                         Text(showInvite ? "Enter the code from your invitation and choose a password." : "Sign in to your private circle.")
                             .foregroundStyle(Palette.muted).font(.subheadline)
-                        field("Server address", icon: "server.rack") {
-                            TextField("https://chat.example.com", text: $store.server)
-                                .accessibilityIdentifier("serverField").keyboardType(.URL)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        }
                         field("Email address", icon: "envelope") {
                             TextField("you@example.com", text: $email)
                                 .accessibilityIdentifier("emailField").keyboardType(.emailAddress)

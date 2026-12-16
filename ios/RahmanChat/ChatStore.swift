@@ -90,7 +90,14 @@ final class ChatStore: ObservableObject {
     @Published private(set) var busy = false
     @Published var selected: Conversation?
     @Published var error: String?
-    @Published var server = UserDefaults.standard.string(forKey: "server") ?? ""
+    private let server: String = {
+        #if DEBUG
+        if let override = ProcessInfo.processInfo.environment["RAHMAN_CHAT_SERVER_URL"], !override.isEmpty {
+            return override
+        }
+        #endif
+        return "https://rahman-chat-api.onrender.com"
+    }()
 
     let calls = CallController()
     private var connection: API?
@@ -128,10 +135,10 @@ final class ChatStore: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            let connection = try API(stored.address, token: stored.token)
+            let connection = try API(server, token: stored.token)
+            guard connection.address.absoluteString == stored.address else { return }
             let session: Session = try await connection.get("/me")
             guard session.user.id == stored.id else { throw AppError("The saved session changed.") }
-            server = stored.address
             try activate(session.user, token: stored.token, api: connection, identity: stored.identity)
         } catch let failure as HTTPFailure where failure.status == 401 {
             DeviceVault.clear()
@@ -177,7 +184,6 @@ final class ChatStore: ObservableObject {
         connection?.token = token
         self.identity = identity
         user = member
-        UserDefaults.standard.set(api.address.absoluteString, forKey: "server")
         startPolling()
     }
 

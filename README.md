@@ -9,7 +9,7 @@ A native SwiftUI app for iPhone and iPad. It connects to a self-hosted API and M
 3. Select an iPhone or iPad Simulator and press **Run**. The minimum deployment target is iOS 17.
 4. To run on a physical device, select your Apple development team under **Signing & Capabilities**. Choose a different bundle identifier if the default identifier isn't available to your team.
 
-The app asks for the server origin on sign-in. Use an HTTPS origin for a real server. Debug builds also accept `http://localhost` for the Simulator. The Xcode project is already generated. If you edit `ios/project.yml`, regenerate it with `cd ios && xcodegen generate`.
+The app connects to `https://rahman-chat-api.onrender.com` by default. For development, set the `RAHMAN_CHAT_SERVER_URL` environment variable under **Edit Scheme → Run → Arguments** in Xcode. Debug builds accept `http://localhost` in the Simulator. The Xcode project is already generated. If you edit `ios/project.yml`, regenerate it with `cd ios && xcodegen generate`.
 
 ## Local demo
 
@@ -20,11 +20,11 @@ npm ci
 npm run demo
 ```
 
-Run the app in Simulator and enter `http://localhost:3000` as the server address. Choose **I have an invitation**, enter a demo email and its printed code, and set a password of at least 12 characters. Invite codes and demo data reset when the process stops. To test separate accounts at the same time, launch the app on two simulators.
+Run the app in Simulator with `RAHMAN_CHAT_SERVER_URL=http://localhost:3000` in the Xcode Run scheme. Choose **I have an invitation**, enter a demo email and its printed code, and set a password of at least 12 characters. Invite codes and demo data reset when the process stops. To test separate accounts at the same time, launch the app on two simulators.
 
 ## Test locally with MongoDB
 
-Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000`. Run `npm start` and create an invitation with the command below. In the iOS Simulator, run a Debug build and use that same localhost address. The API binds to loopback. Use an HTTPS origin for testing from a separate physical device.
+Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000`. Run `npm start` and create an invitation with the command below. In the iOS Simulator, run a Debug build with `RAHMAN_CHAT_SERVER_URL=http://localhost:3000` in the Xcode Run scheme. The API binds to loopback. Use an HTTPS origin for testing from a separate physical device.
 
 ## Host your private circle
 
@@ -36,14 +36,14 @@ Set `MONGODB_URI` in your local `.env` and set `APP_ORIGIN=http://localhost:3000
    npm run invite -- someone@example.com "Display Name"
    ```
 
-4. Share the server address, invited email, and code through a private channel. The member enters them in the app. Once activated, they use email and password and can update their password, display name, bio, and profile picture.
+4. Share the invited email and code through a private channel. The member enters them in the app. Once activated, they use email and password and can update their password, display name, bio, and profile picture.
 5. Set `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY` (the Key SID), and `TWILIO_API_SECRET` to provide short-lived TURN credentials for calls across different networks. Direct local connectivity can work without them. See [Twilio Network Traversal Service](https://www.twilio.com/docs/stun-turn/api).
 
 Project settings leave credentials blank. Provision the iOS backend against a fresh database. The earlier web prototype used different authentication and encryption formats and its accounts and archived messages do not migrate automatically.
 
 ## Deploy on Render
 
-Create a Node Web Service from this repository's `main` branch. Use `npm ci` as the build command, `npm start` as the start command, and `/health` as the health check path. Render provides the port and HTTPS origin. Set `MONGODB_URI` and the Twilio variables in the service's environment settings. If Atlas restricts connections by IP, add the service's Render outbound CIDR ranges to the Atlas project access list. Use the service's HTTPS URL as the server address in the iOS app.
+Create a Node Web Service from this repository's `main` branch. Use `npm ci` as the build command, `npm start` as the start command, and `/health` as the health check path. Render provides the port and HTTPS origin. Set `MONGODB_URI` and the Twilio variables in the service's environment settings. If Atlas restricts connections by IP, add the service's Render outbound CIDR ranges to the Atlas project access list. If you move to a different Render service, update the app's default HTTPS origin in `ChatStore.swift`.
 
 ## Using the app
 
