@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct RahmanChatApp: App {
     @StateObject private var store = ChatStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -13,6 +14,7 @@ struct RahmanChatApp: App {
             .tint(Palette.blue)
             .preferredColorScheme(.light)
             .task { await store.restore() }
+            .onChange(of: scenePhase, initial: true) { _, phase in store.setScenePhase(phase) }
             .alert("Rahman Chat", isPresented: Binding(
                 get: { store.error != nil },
                 set: { if !$0 { store.error = nil } }

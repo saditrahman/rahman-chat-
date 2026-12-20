@@ -11,6 +11,7 @@ struct Member: Codable, Identifiable, Equatable {
     let avatar: String
     let bio: String
     let key: PublicIdentity?
+    var online: Bool? = nil
 
     var initials: String {
         name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
@@ -43,6 +44,7 @@ struct Payload: Codable {
     var lon: Double? = nil
     var image: String? = nil
     var theme: String? = nil
+    var duration: Int? = nil
 }
 
 struct Message: Codable, Identifiable {
@@ -135,6 +137,7 @@ struct SignalData: Codable {
     var candidate: String? = nil
     var mid: String? = nil
     var index: Int32? = nil
+    var video: Bool? = nil
 }
 
 struct IceServer: Codable {

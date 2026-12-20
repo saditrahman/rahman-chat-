@@ -23,6 +23,7 @@ targets:
       properties:
         CFBundleDisplayName: Rahman Chat
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

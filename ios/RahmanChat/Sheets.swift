@@ -351,12 +351,25 @@ struct StoryScreen: View {
 struct CallPresentation: ViewModifier {
     @ObservedObject var calls: CallController
     @EnvironmentObject private var store: ChatStore
+    @State private var minimized = false
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if let call = calls.incoming {
+            if let call = calls.active, minimized {
+                Button { minimized = false } label: {
+                    Label("\(call.title) · \(calls.status)", systemImage: "phone.fill")
+                        .font(.subheadline.bold()).padding(12)
+                        .background(.regularMaterial, in: Capsule())
+                }.padding(8)
+                .accessibilityLabel("Return to call")
+            } else if calls.connecting, calls.active == nil, calls.incoming == nil {
+                HStack {
+                    ProgressView()
+                    Text("Connecting…").font(.subheadline.bold())
+                }.padding(12).background(.regularMaterial, in: Capsule()).padding(8)
+            } else if let call = calls.incoming {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Video call from \(calls.displayName?(call.inviter) ?? "Member")", systemImage: "video.fill")
+                    Label("\(call.video ? "Video" : "Audio") call from \(calls.displayName?(call.inviter) ?? "Member")", systemImage: "video.fill")
                         .font(.subheadline.bold())
                     HStack {
                         Button("Decline", role: .destructive) { store.perform { try await calls.decline() } }
@@ -369,8 +382,9 @@ struct CallPresentation: ViewModifier {
                     .shadow(radius: 8, y: 4).padding(12)
             }
         }
-        .sheet(item: Binding(get: { calls.active }, set: { _ in })) { room in
-            CallScreen(calls: calls, room: room)
+        .onChange(of: calls.active?.id) { _, _ in minimized = false }
+        .sheet(item: Binding(get: { minimized ? nil : calls.active }, set: { _ in })) { room in
+            CallScreen(calls: calls, room: room, minimize: { minimized = true })
                 .environmentObject(store)
                 .interactiveDismissDisabled()
         }
@@ -381,6 +395,7 @@ struct CallScreen: View {
     @ObservedObject var calls: CallController
     @EnvironmentObject private var store: ChatStore
     let room: CallRoom
+    let minimize: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -388,9 +403,16 @@ struct CallScreen: View {
                 BrandMark(size: 37)
                 VStack(alignment: .leading) {
                     Text(room.title).font(.title3.bold())
-                    Text("Encrypted video call").font(.caption).foregroundStyle(.white.opacity(0.68))
+                    Text(calls.status).font(.caption).foregroundStyle(.white.opacity(0.75))
                 }
+                Spacer()
+                Button { calls.soundsEnabled.toggle() } label: {
+                    Image(systemName: calls.soundsEnabled ? "speaker.wave.2" : "speaker.slash")
+                }.accessibilityLabel(calls.soundsEnabled ? "Mute call tones" : "Enable call tones")
+                Button(action: minimize) { Image(systemName: "chevron.down") }
+                    .accessibilityLabel("Minimize call")
             }
+            .buttonStyle(.borderless).tint(.white)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 9)], spacing: 9) {
                     ForEach(calls.videos.keys.sorted(), id: \.self) { id in
@@ -409,7 +431,9 @@ struct CallScreen: View {
             HStack {
                 control(calls.muted ? "mic.slash" : "mic", calls.muted ? "Unmute" : "Mute") { calls.toggleMute() }
                 Spacer()
-                control(calls.cameraOff ? "video.slash" : "video", "Camera") { calls.toggleCamera() }
+                control(calls.cameraOff ? "video.slash" : "video", calls.cameraOff ? "Video on" : "Video off") {
+                    store.perform { try await calls.toggleCamera() }
+                }
                 Spacer()
                 control("phone.down.fill", "End call", color: .red) { Task { await calls.finish() } }
                     .accessibilityIdentifier("endCall")

@@ -134,7 +134,15 @@ app.post('/api/password',limit,async (req,res)=>{
   await del('sessions',req.sessionId);
   await session(res,{...req.user,...data});
 });
-app.get('/api/directory',async (req,res)=>res.json((await dir()).map(view)));
+app.get('/api/directory',async (req,res)=>{
+  const now = Date.now();
+  if (req.query.active === '1' && now - (req.user.lastSeen || 0) >= 10000) {
+    await patch('users',req.user._id,{lastSeen:now});
+  }
+  res.json((await dir()).map(user=>({
+    ...view(user), online: Boolean(user.key) && now - (user.lastSeen || 0) <= 30000
+  })));
+});
 app.get('/api/chats',async (req,res)=>{
   const id = req.user._id;
   res.json(await list('chats',{members:id},row=>row.members.includes(id),{updated:-1}));
@@ -202,7 +210,7 @@ app.delete('/api/stories/:id',async(req,res)=>{
 app.post('/api/chats/:id/signal',async (req,res)=>{
   const {to,call,type,data} = req.body;
   if (to===req.user._id || !req.chat.members.includes(to) || !text(call,64) ||
-    !['invite','join','ready','offer','answer','ice','leave','decline'].includes(type) ||
+    !['invite','ringing','join','ready','offer','answer','ice','leave','decline'].includes(type) ||
     !boxValid(data,[to]) || data.data.length > 64000) return res.sendStatus(400);
   await put('signals',{_id:token(),to,from:req.user._id,chat:req.chat._id,call,type,data:data??null,time:Date.now(),expires:expires(90)});
   res.sendStatus(202);

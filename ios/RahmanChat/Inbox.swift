@@ -143,8 +143,12 @@ struct InboxScreen: View {
                         MemberAvatar(member: member)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(member.name).foregroundStyle(Palette.ink).font(.subheadline.weight(.semibold))
-                            Text(member.key == nil ? "Invitation pending" : "Circle member")
-                                .foregroundStyle(Palette.muted).font(.caption)
+                            HStack(spacing: 5) {
+                                if member.key != nil {
+                                    Circle().fill(member.online == true ? .green : .gray).frame(width: 7, height: 7)
+                                }
+                                Text(member.key == nil ? "Invitation pending" : member.online == true ? "Online" : "Offline")
+                            }.foregroundStyle(Palette.muted).font(.caption)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(Palette.muted).font(.caption)
@@ -166,6 +170,7 @@ struct InboxScreen: View {
         case "voice": "Voice message"
         case "gif": "GIF"
         case "location": "Shared location"
+        case "call": payload?.value ?? "Call"
         default: "Private conversation"
         }
     }

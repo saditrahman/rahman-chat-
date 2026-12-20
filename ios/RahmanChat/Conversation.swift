@@ -50,9 +50,27 @@ struct ConversationScreen: View {
         .navigationTitle(store.title(chat))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let peer = store.peer(chat), peer.key != nil {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 2) {
+                        Text(store.title(chat)).font(.headline).lineLimit(1)
+                        Text(peer.online == true ? "Online" : "Offline")
+                            .font(.caption2).foregroundStyle(peer.online == true ? .green : Palette.muted)
+                    }
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { store.perform { try await store.call(chat) } } label: { Image(systemName: "video") }
-                    .accessibilityLabel("Start video call")
+                Menu {
+                    Button("Audio call", systemImage: "phone") {
+                        recorder.cancel()
+                        store.perform { try await store.call(chat, video: false) }
+                    }
+                    Button("Video call", systemImage: "video") {
+                        recorder.cancel()
+                        store.perform { try await store.call(chat, video: true) }
+                    }
+                } label: { Image(systemName: "phone.arrow.up.right") }
+                    .accessibilityLabel("Start a call")
                 Button { details = true } label: { Image(systemName: "info.circle") }
                     .accessibilityLabel("Conversation info")
             }
@@ -121,6 +139,9 @@ struct ConversationScreen: View {
                 tool("face.smiling", "Stickers and GIFs") { stickers = true }
                 tool(recorder.recording ? "stop.circle.fill" : "mic", recorder.recording ? "Send voice recording" : "Record voice message") {
                     store.perform {
+                        guard store.calls.active == nil, !store.calls.connecting else {
+                            throw AppError("Voice recording is unavailable during a call.")
+                        }
                         if recorder.recording {
                             let audio = try recorder.stop()
                             try await store.send(Payload(type: "voice", data: audio.base64EncodedString(), mime: "audio/mp4"), to: chat)
@@ -240,6 +261,16 @@ private struct MessageRow: View {
                 } label: {
                     Label(payload.name ?? "Attachment", systemImage: "doc.badge.arrow.down")
                         .font(.subheadline).foregroundStyle(own ? .white : Palette.blue)
+                }
+            case "call":
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(payload.value ?? "Call", systemImage: payload.value == "Video call" ? "video.fill" : "phone.fill")
+                        .font(.subheadline.weight(.semibold))
+                    if let seconds = payload.duration, seconds > 0 {
+                        Text(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))).font(.caption)
+                    } else {
+                        Text(payload.name ?? "Ended").font(.caption)
+                    }
                 }
             case "location":
                 if let latitude = payload.lat, let longitude = payload.lon,
@@ -373,6 +404,7 @@ final class VoiceRecorder: ObservableObject {
 }
 
 struct VoicePlayback: View {
+    @EnvironmentObject private var store: ChatStore
     let data: Data
     let own: Bool
     @State private var player: AVAudioPlayer?
@@ -381,6 +413,10 @@ struct VoicePlayback: View {
     var body: some View {
         Button {
             if player?.isPlaying == true { player?.pause(); playing = false; return }
+            guard store.calls.active == nil, !store.calls.connecting else {
+                store.error = "Voice playback is unavailable during a call."
+                return
+            }
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             if player == nil { player = try? AVAudioPlayer(data: data) }
             guard let player else { return }

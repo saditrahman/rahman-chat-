@@ -104,6 +104,7 @@ final class ChatStore: ObservableObject {
     private var identity: PrivateIdentity?
     private var poll: Task<Void, Never>?
     private var generation = UUID()
+    private var foreground = true
 
     init() {
         calls.send = { [weak self] call, recipient, type, payload in
@@ -119,6 +120,10 @@ final class ChatStore: ObservableObject {
             } catch let error as HTTPFailure where error.status == 401 {
                 throw AppError("Your sign-in has expired. Sign in again to place a call.")
             }
+        }
+        calls.log = { [weak self] chat, payload in
+            guard let self else { return }
+            try await self.send(payload, to: chat)
         }
         calls.onError = { [weak self] error in self?.error = error.localizedDescription }
     }
@@ -244,9 +249,14 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    func setScenePhase(_ phase: ScenePhase) {
+        if phase == .active { foreground = true; calls.setBackgrounded(false) }
+        if phase == .background { foreground = false; calls.setBackgrounded(true) }
+    }
+
     private func refresh(_ version: UUID) async throws {
         let api = try api()
-        async let directory: [Member] = api.get("/directory")
+        async let directory: [Member] = api.get(foreground ? "/directory?active=1" : "/directory")
         async let conversations: [Conversation] = api.get("/chats")
         async let cards: [Story] = api.get("/stories")
         async let signals: [Signal] = api.get("/signals")
@@ -360,13 +370,13 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func call(_ chat: Conversation) async throws {
+    func call(_ chat: Conversation, video: Bool) async throws {
         guard let selfID = user?.id else { return }
         for id in chat.members {
             guard let member = member(id) else { throw AppError("Member unavailable.") }
             try verify(member)
         }
-        try await calls.start(chat: chat, title: title(chat), selfID: selfID)
+        try await calls.start(chat: chat, title: title(chat), selfID: selfID, video: video)
     }
 
     private func decode(_ row: Message, chatID: String) -> OpenMessage {
