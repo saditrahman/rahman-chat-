@@ -1,6 +1,5 @@
 import Charts
 import MapKit
-import SceneKit
 import SwiftUI
 
 struct FamilyMapScreen: View {
@@ -209,7 +208,19 @@ struct GarageScreen: View {
                 Spacer()
                 Text(car.year).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
             }
-            CarRender(car: car).id(car).frame(height: 172).accessibilityHidden(true)
+            GeometryReader { geometry in
+                Image(car.rawValue)
+                    .resizable().scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+                .frame(height: 172)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("Reference photo of the \(car.title)")
+            Link(car == .d90 ? "2022 D90 reference photo · 750h+" : "Reference photo · TTTNIS",
+                 destination: car == .d90
+                    ? URL(string: "https://commons.wikimedia.org/wiki/File:2022_LDV_D90_(SV9A)_Executive_wagon_(2023-12-03).jpg")!
+                    : URL(string: "https://commons.wikimedia.org/wiki/File:2022_Toyota_Corolla_Touring_G.jpg")!)
+                .font(.caption2)
             Button { setup = true } label: { Label("Start a drive", systemImage: "location.fill") }
                 .buttonStyle(PrimaryButton())
         }.padding(15).background(.white, in: RoundedRectangle(cornerRadius: 18))
@@ -311,6 +322,33 @@ private struct DriveEditor: View {
     @State private var fuelStart: String
     @State private var fuelEnd: String
     @State private var saving = false
+    @State private var speedLimit: String
+    @State private var sharing = false
+
+    private var limit: Int? {
+        guard let value = Int(speedLimit), (1...200).contains(value) else { return nil }
+        return value
+    }
+
+    private var validLimit: Bool { speedLimit.isEmpty || limit != nil }
+
+    private var report: [(label: String, value: String)] {
+        let summary = DriveSpeedReport(points: drive.points, limit: limit)
+        return [
+            ("Average GPS speed", summary.average.map { $0.formatted(.number.precision(.fractionLength(1))) + " km/h" } ?? "Unavailable"),
+            ("Hard braking events", summary.hardBraking.map(String.init) ?? "Unavailable"),
+            (limit.map { "Events over \($0) km/h" } ?? "Overspeed events",
+             limit == nil ? "Set a threshold" : summary.overspeed.map(String.init) ?? "Unavailable")
+        ]
+    }
+
+    private var shareText: String {
+        let distance = (drive.travelled / 1000).formatted(.number.precision(.fractionLength(1)))
+        let heading = "Drive report · \(drive.car.year) \(drive.car.title)"
+        return ([heading, "GPS distance: \(distance) km"] +
+                report.map { "\($0.label): \($0.value)" } +
+                ["GPS estimates. Overspeed uses the selected threshold."]).joined(separator: "\n")
+    }
 
     init(drive: DriveRecord, isDraft: Bool, save: @escaping (DriveRecord) async throws -> Void) {
         self.isDraft = isDraft
@@ -320,6 +358,7 @@ private struct DriveEditor: View {
         _end = State(initialValue: drive.endOdometer.map { $0.formatted(.number.grouping(.never)) } ?? "")
         _fuelStart = State(initialValue: drive.startFuel.map(String.init) ?? "")
         _fuelEnd = State(initialValue: drive.endFuel.map(String.init) ?? "")
+        _speedLimit = State(initialValue: drive.reportSpeedLimit.map(String.init) ?? "")
     }
 
     var body: some View {
@@ -331,6 +370,20 @@ private struct DriveEditor: View {
                     LabeledContent("GPS distance") { Text("\(drive.travelled / 1000, specifier: "%.1f") km") }
                     LabeledContent("Top GPS speed") { Text("\(drive.topSpeed, specifier: "%.0f") km/h") }
                     LabeledContent("Recorded time", value: Duration.seconds(drive.elapsed).formatted(.time(pattern: .hourMinuteSecond)))
+                }
+                Section {
+                    ForEach(report, id: \.label) { metric in
+                        LabeledContent(metric.label, value: metric.value)
+                    }
+                    DriveReadingField(label: "Overspeed threshold (km/h)", value: $speedLimit)
+                    Button("Share stats in chat", systemImage: "paperplane") { sharing = true }
+                        .disabled(!validLimit || saving)
+                } header: {
+                    Text("Driving stats")
+                } footer: {
+                    Text(validLimit
+                         ? "GPS estimates. Hard braking means slowing by at least 3 m/s each second. Set a threshold from 1 to 200 km/h to count overspeed events."
+                         : "Enter a threshold from 1 to 200 km/h, or leave it blank.")
                 }
                 if drive.points.contains(where: { $0.speed != nil }) {
                     Section("Speed over time") {
@@ -380,6 +433,7 @@ private struct DriveEditor: View {
                         drive.endOdometer = reading(end)
                         drive.startFuel = percentage(fuelStart)
                         drive.endFuel = percentage(fuelEnd)
+                        drive.reportSpeedLimit = limit
                         store.perform {
                             defer { saving = false }
                             try await save(drive)
@@ -390,13 +444,91 @@ private struct DriveEditor: View {
             }
         }
         .interactiveDismissDisabled(saving)
+        .sheet(isPresented: $sharing) { DriveReportShare(text: shareText) }
     }
 
     private var valid: Bool {
         guard validReading(start), validReading(end), validFuel(fuelStart), validFuel(fuelEnd),
-              drive.notes.count <= 500 else { return false }
+              drive.notes.count <= 500, validLimit else { return false }
         if let initial = reading(start), let final = reading(end) { return final >= initial }
         return true
+    }
+}
+
+private struct DriveReportShare: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+    let text: String
+    @State private var sending = false
+    @State private var failure: String?
+    @State private var chat: Conversation?
+    @State private var recipient: Member?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Message preview") { Text(text).font(.footnote) }
+                if !store.chats.isEmpty {
+                    Section("Chats") {
+                        ForEach(store.chats) { option in
+                            destination(store.title(option), selected: chat?.id == option.id) {
+                                chat = option
+                                recipient = nil
+                            }
+                        }
+                    }
+                }
+                Section("People") {
+                    ForEach(store.users.filter { $0.id != store.user?.id && $0.key != nil }) { member in
+                        destination(member.name, selected: recipient?.id == member.id) {
+                            recipient = member
+                            chat = nil
+                        }
+                    }
+                }
+                if let failure { Text(failure).foregroundStyle(.red) }
+            }
+            .disabled(sending)
+            .navigationTitle("Share driving stats")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(sending)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(sending ? "Sending…" : "Send") { send() }
+                        .disabled(sending || (chat == nil && recipient == nil))
+                }
+            }
+        }.interactiveDismissDisabled(sending)
+    }
+
+    private func destination(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(name).foregroundStyle(Palette.ink)
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.blue) }
+            }.contentShape(Rectangle())
+        }.accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func send() {
+        sending = true
+        failure = nil
+        Task {
+            defer { sending = false }
+            do {
+                let target: Conversation
+                if let chat { target = chat }
+                else if let recipient { target = try await store.findOrCreateConversation([recipient.id]) }
+                else { return }
+                try await store.send(Payload(type: "text", value: text), to: target, refreshHistory: false)
+                dismiss()
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -462,87 +594,4 @@ private func mapBounds(_ coordinates: [CLLocationCoordinate2D]) -> MKMapRect? {
         return bounds.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
     }
     return rect.insetBy(dx: -max(rect.width * 0.20, 900), dy: -max(rect.height * 0.20, 900))
-}
-
-private struct CarRender: UIViewRepresentable {
-    let car: FamilyCar
-
-    func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
-        view.backgroundColor = .clear
-        view.antialiasingMode = .multisampling4X
-        view.allowsCameraControl = true
-        view.scene = makeScene()
-        return view
-    }
-
-    func updateUIView(_ view: SCNView, context: Context) {}
-
-    private func makeScene() -> SCNScene {
-        let scene = SCNScene()
-        let root = scene.rootNode
-        let suv = car == .d90
-        let paint = suv ? UIColor(red: 0.18, green: 0.34, blue: 0.55, alpha: 1)
-                        : UIColor(red: 0.69, green: 0.76, blue: 0.83, alpha: 1)
-        let dark = UIColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
-        func mesh(_ geometry: SCNGeometry, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float) -> SCNNode {
-            geometry.firstMaterial?.diffuse.contents = color
-            let node = SCNNode(geometry: geometry)
-            node.position = SCNVector3(x,y,z)
-            root.addChildNode(node)
-            return node
-        }
-        func profile(_ points: [CGPoint], depth: CGFloat, color: UIColor, z: Float) {
-            let path = UIBezierPath()
-            if let first = points.first { path.move(to: first) }
-            for point in points.dropFirst() { path.addLine(to: point) }
-            path.close()
-            let shape = SCNShape(path: path, extrusionDepth: depth)
-            shape.chamferRadius = depth > 0.1 ? 0.04 : 0
-            _ = mesh(shape, color, 0, 0, z)
-        }
-        let top: CGFloat = suv ? 1.52 : 1.27
-        let belt: CGFloat = suv ? 0.99 : 0.87
-        let hood: CGFloat = suv ? 0.94 : 0.78
-        profile([.init(x:-2.08,y:0.40), .init(x:2.12,y:0.40), .init(x:2.27,y:0.58),
-                 .init(x:2.16,y:hood), .init(x:0.94,y:belt), .init(x:0.48,y:top),
-                 .init(x:suv ? -1.59 : -1.42,y:top), .init(x:-2.02,y:belt)],
-                depth: suv ? 1.7 : 1.55, color: paint, z:0)
-        for side: Float in [-1,1] {
-            let glass = side * (suv ? 0.858 : 0.783)
-            profile([.init(x:-1.86,y:belt+0.05), .init(x:0.80,y:belt+0.05),
-                     .init(x:0.40,y:top-0.08), .init(x:suv ? -1.54 : -1.36,y:top-0.08)],
-                    depth:0.01,color:dark,z:glass)
-            for x: Float in [-1.39,1.36] {
-                let wheel = mesh(SCNCylinder(radius:suv ? 0.40 : 0.34,height:0.25), .black, x,0.39,side * 0.80)
-                wheel.eulerAngles.x = .pi / 2
-                let hub = mesh(SCNCylinder(radius:0.21,height:0.035), .lightGray,x,0.39,side * 0.94)
-                hub.eulerAngles.x = .pi / 2
-            }
-            _ = mesh(SCNBox(width:0.13,height:0.09,length:0.31,chamferRadius:0.02),.white,2.15,Float(hood-0.07),side * 0.60)
-            _ = mesh(SCNBox(width:0.08,height:0.13,length:0.26,chamferRadius:0.02),.systemRed,-2.04,Float(belt-0.13),side * 0.62)
-        }
-        _ = mesh(SCNBox(width:0.1,height:suv ? 0.25 : 0.17,length:0.91,chamferRadius:0.03),dark,2.19,0.66,0)
-        let aim = SCNNode()
-        aim.position = SCNVector3(0,0.72,0)
-        root.addChildNode(aim)
-        let camera = SCNNode()
-        camera.camera = SCNCamera()
-        camera.camera?.usesOrthographicProjection = true
-        camera.camera?.orthographicScale = 5.0
-        camera.position = SCNVector3(5.8,3.5,7.5)
-        camera.constraints = [SCNLookAtConstraint(target: aim)]
-        root.addChildNode(camera)
-        for (kind, intensity, position): (SCNLight.LightType, CGFloat, SCNVector3) in [
-            (.ambient, 600, .init(0,0,0)), (.omni, 950, .init(3,6,4))
-        ] {
-            let light = SCNNode()
-            light.light = SCNLight()
-            light.light?.type = kind
-            light.light?.intensity = intensity
-            light.position = position
-            root.addChildNode(light)
-        }
-        return scene
-    }
 }

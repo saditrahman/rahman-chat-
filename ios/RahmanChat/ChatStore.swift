@@ -339,13 +339,19 @@ final class ChatStore: ObservableObject {
     }
 
     func create(_ ids: [String], name: String = "") async throws {
-        let data = try await api().send("/chats", ConversationRequest(members: ids, name: name))
-        let chat = try JSONDecoder().decode(Conversation.self, from: data)
+        let chat = try await findOrCreateConversation(ids, name: name)
         if chat.updated > (clearedThrough[chat.id] ?? 0), !chats.contains(where: { $0.id == chat.id }) {
             chats.insert(chat, at: 0)
         }
         selected = chat
         try await load(chat)
+    }
+
+    func findOrCreateConversation(_ ids: [String], name: String = "") async throws -> Conversation {
+        let version = generation
+        let data = try await api().send("/chats", ConversationRequest(members: ids, name: name))
+        guard version == generation else { throw CancellationError() }
+        return try JSONDecoder().decode(Conversation.self, from: data)
     }
 
     func load(_ chat: Conversation, earlier: Bool = false) async throws {
@@ -403,10 +409,10 @@ final class ChatStore: ObservableObject {
         applyRemoval([], through: through, chatID: chat.id)
     }
 
-    func send(_ payload: Payload, to chat: Conversation) async throws {
+    func send(_ payload: Payload, to chat: Conversation, refreshHistory: Bool = true) async throws {
         let box = try seal(payload, to: chat.members, label: "chat:" + chat.id)
         _ = try await api().send("/chats/\(chat.id)/messages", MessageRequest(box: box))
-        try await load(chat)
+        if refreshHistory { try await load(chat) }
     }
 
     private func enqueueDelivery(_ rows: [OpenMessage], chatID: String) {

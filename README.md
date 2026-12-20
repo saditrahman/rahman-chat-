@@ -64,3 +64,8 @@ Calls use WebRTC DTLS-SRTP in a peer mesh and can relay encrypted media through 
 ## Development
 
 Run `npm run check` for the API syntax check. Run the iOS app with the **RahmanChat** Xcode scheme. Cross-network TURN, hardware cameras, and Apple signing can be checked once the deployment details and devices are available.
+
+### Garage photos
+
+- [2022 LDV D90 Executive wagon](https://commons.wikimedia.org/wiki/File:2022_LDV_D90_(SV9A)_Executive_wagon_(2023-12-03).jpg) by 750h+, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Resized, JPEG recompressed, and displayed with a crop. Used as the reference photo for the D90.
+- [2022 Toyota Corolla Touring G](https://commons.wikimedia.org/wiki/File:2022_Toyota_Corolla_Touring_G.jpg) by TTTNIS, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Resized and JPEG recompressed.

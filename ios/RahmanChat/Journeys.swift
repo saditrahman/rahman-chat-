@@ -66,10 +66,62 @@ struct DriveRecord: Codable, Identifiable, Equatable {
     var startFuel: Int?
     var endFuel: Int?
     var notes = ""
+    var reportSpeedLimit: Int?
 
     var segments: [[CLLocationCoordinate2D]] {
         Dictionary(grouping: points, by: \.segment).sorted { $0.key < $1.key }
             .map { $0.value.map(\.coordinate) }
+    }
+}
+
+struct DriveSpeedReport {
+    let average: Double?
+    let hardBraking: Int?
+    let overspeed: Int?
+
+    init(points: [RoutePoint], limit: Int?) {
+        var seconds = 0.0
+        var weightedSpeed = 0.0
+        var brakingCount = 0
+        var overspeedCount = 0
+        var braking = false
+        var aboveLimit = false
+        var hasSpeed = false
+        var previous: RoutePoint?
+
+        for point in points {
+            defer { previous = point }
+            guard let speed = Self.validSpeed(point.speed) else {
+                braking = false
+                aboveLimit = false
+                continue
+            }
+            hasSpeed = true
+            let interval = previous.map { point.time.timeIntervalSince($0.time) } ?? 0
+            if let previous, let prior = Self.validSpeed(previous.speed), previous.segment == point.segment,
+               (0.5...8).contains(interval) {
+                seconds += interval
+                weightedSpeed += (prior + speed) / 2 * interval
+                let isBraking = (prior - speed) / (3.6 * interval) >= 3
+                if isBraking && !braking { brakingCount += 1 }
+                braking = isBraking
+            } else {
+                braking = false
+                aboveLimit = false
+            }
+            let exceeds = limit.map { speed > Double($0) } ?? false
+            if exceeds && !aboveLimit { overspeedCount += 1 }
+            aboveLimit = exceeds
+        }
+
+        average = seconds > 0 ? weightedSpeed / seconds : nil
+        hardBraking = seconds > 0 ? brakingCount : nil
+        overspeed = hasSpeed && limit != nil ? overspeedCount : nil
+    }
+
+    private static func validSpeed(_ speed: Double?) -> Double? {
+        guard let speed, (0...300).contains(speed) else { return nil }
+        return speed
     }
 }
 
@@ -250,7 +302,7 @@ final class JourneyTracker: NSObject, ObservableObject, CLLocationManagerDelegat
         if recording, var drive = draft, let activeSince, fix.timestamp >= activeSince.addingTimeInterval(-1) {
             let last = drive.points.last
             if let value = point.speed, value <= 300 { drive.topSpeed = max(drive.topSpeed, value) }
-            let shouldSample = last.map { $0.segment != segment || point.time.timeIntervalSince($0.time) >= 4 } ?? true
+            let shouldSample = last.map { $0.segment != segment || point.time.timeIntervalSince($0.time) >= 2 } ?? true
             if shouldSample {
                 if let last, last.segment == segment {
                     let distance = point.location.distance(from: last.location)
