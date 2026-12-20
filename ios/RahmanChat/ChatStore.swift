@@ -99,6 +99,16 @@ final class ChatStore: ObservableObject {
         return "https://rahman-chat-api.onrender.com"
     }()
 
+    @Published private(set) var receiptStatus: [String: String] = [:]
+    @Published private(set) var family: [String: FamilyPosition] = [:]
+    let journeys = JourneyTracker()
+    private var pendingDelivery: [String: Set<String>] = [:]
+    private var pendingSeen: [String: Set<String>] = [:]
+    private var visibleMessages: [String: Set<String>] = [:]
+    private var acknowledgedSeen: Set<String> = []
+    private var mapUsers = 0
+    private var nextFamilyRefresh = Date.distantPast
+
     let calls = CallController()
     private var connection: API?
     private var identity: PrivateIdentity?
@@ -107,6 +117,11 @@ final class ChatStore: ObservableObject {
     private var foreground = true
 
     init() {
+        journeys.publish = { [weak self] position in
+            guard let self, self.user != nil else { return }
+            try await self.sendFamilyPosition(position)
+        }
+        journeys.onError = { [weak self] message in self?.error = message }
         calls.send = { [weak self] call, recipient, type, payload in
             try await self?.sendSignal(call, to: recipient, type: type, payload: payload)
         }
@@ -195,11 +210,13 @@ final class ChatStore: ObservableObject {
         connection?.token = token
         self.identity = identity
         user = member
+        journeys.setOwner(member.id, key: member.key?.exchange)
         startPolling()
     }
 
     func logout() async throws {
         await calls.finish()
+        await journeys.stopSharingForLogout()
         defer { forget() }
         _ = try await api().request("/logout", method: "POST")
     }
@@ -208,6 +225,13 @@ final class ChatStore: ObservableObject {
         poll?.cancel()
         generation = UUID()
         calls.reset()
+        journeys.setOwner(nil, key: nil)
+        receiptStatus = [:]
+        family = [:]
+        pendingDelivery = [:]
+        pendingSeen = [:]
+        visibleMessages = [:]
+        acknowledgedSeen = []
         DeviceVault.clear()
         user = nil
         connection = nil
@@ -250,7 +274,13 @@ final class ChatStore: ObservableObject {
     }
 
     func setScenePhase(_ phase: ScenePhase) {
-        if phase == .active { foreground = true; calls.setBackgrounded(false) }
+        if phase == .active {
+            foreground = true
+            calls.setBackgrounded(false)
+            for (chatID, ids) in visibleMessages {
+                pendingSeen[chatID, default: []].formUnion(ids.subtracting(acknowledgedSeen))
+            }
+        }
         if phase == .background { foreground = false; calls.setBackgrounded(true) }
     }
 
@@ -282,7 +312,16 @@ final class ChatStore: ObservableObject {
         for room in rooms where room.id != selected?.id && (previews[room.id]?.message.time ?? 0) < room.updated {
             let rows: [Message] = try await api.get("/chats/\(room.id)/messages?latest=1")
             guard version == generation else { return }
-            if let row = rows.first { previews[room.id] = decode(row, chatID: room.id) }
+            if let row = rows.first {
+                let message = decode(row, chatID: room.id)
+                previews[room.id] = message
+                enqueueDelivery([message], chatID: room.id)
+            }
+        }
+        await syncReceipts(version)
+        if (mapUsers > 0 || foreground), Date() >= nextFamilyRefresh {
+            nextFamilyRefresh = Date().addingTimeInterval(6)
+            try? await refreshFamily()
         }
     }
 
@@ -309,6 +348,7 @@ final class ChatStore: ObservableObject {
             ($0.message.time, $0.id) < ($1.message.time, $1.id)
         }
         histories[chat.id] = merged
+        enqueueDelivery(new, chatID: chat.id)
         previews[chat.id] = merged.last
     }
 
@@ -316,6 +356,113 @@ final class ChatStore: ObservableObject {
         let box = try seal(payload, to: chat.members, label: "chat:" + chat.id)
         _ = try await api().send("/chats/\(chat.id)/messages", MessageRequest(box: box))
         try await load(chat)
+    }
+
+    private func enqueueDelivery(_ rows: [OpenMessage], chatID: String) {
+        let received = rows.filter { $0.message.from != user?.id && $0.payload != nil }
+        pendingDelivery[chatID, default: []].formUnion(received.map(\.id))
+    }
+
+    func messageVisibility(_ row: OpenMessage, chatID: String, visible: Bool) {
+        guard row.message.from != user?.id, row.payload != nil else { return }
+        if visible {
+            visibleMessages[chatID, default: []].insert(row.id)
+            if foreground && !acknowledgedSeen.contains(row.id) {
+                pendingSeen[chatID, default: []].insert(row.id)
+            }
+        } else {
+            visibleMessages[chatID]?.remove(row.id)
+        }
+    }
+
+    private func syncReceipts(_ version: UUID) async {
+        guard let api = try? api(), let owner = user?.id else { return }
+        let active = selected
+        let ids = Set(pendingDelivery.keys).union(pendingSeen.keys)
+            .union(active.map { [$0.id] } ?? [])
+        for chatID in ids {
+            guard version == generation else { return }
+            let delivered = Array((pendingDelivery[chatID] ?? []).prefix(100))
+            let seen = Array((pendingSeen[chatID] ?? []).prefix(100))
+            let check = Array((active?.id == chatID ? histories[chatID] ?? [] : [])
+                .filter { $0.message.from == owner }.suffix(100).map(\.id))
+            guard !delivered.isEmpty || !seen.isEmpty || !check.isEmpty else { continue }
+            guard let data = try? await api.send("/chats/\(chatID)/receipts", [
+                "delivered": delivered, "seen": seen, "check": check
+            ]), let result = try? JSONDecoder().decode([String: [String: Int]].self, from: data),
+                version == generation else { continue }
+            pendingDelivery[chatID]?.subtract(delivered)
+            pendingSeen[chatID]?.subtract(seen)
+            acknowledgedSeen.formUnion(seen)
+            if pendingDelivery[chatID]?.isEmpty == true { pendingDelivery.removeValue(forKey: chatID) }
+            if pendingSeen[chatID]?.isEmpty == true { pendingSeen.removeValue(forKey: chatID) }
+            let peers = (active?.members ?? []).filter { $0 != owner }
+            for id in check where !peers.isEmpty {
+                let levels = peers.map { result[id]?[$0] ?? 0 }
+                let status = levels.allSatisfy { $0 >= 2 } ? "Seen"
+                    : levels.allSatisfy { $0 >= 1 } ? "Delivered" : "Sent"
+                if receiptStatus[id] != status { receiptStatus[id] = status }
+            }
+        }
+    }
+
+    func setFamilyMapVisible(_ visible: Bool) {
+        mapUsers = max(0, mapUsers + (visible ? 1 : -1))
+        if visible { nextFamilyRefresh = .distantPast }
+    }
+
+    func refreshFamily() async throws {
+        let version = generation
+        let fresh = family.filter { Date().timeIntervalSince($0.value.updated) < 90 }
+        if fresh != family { family = fresh }
+        let rows: [FamilyEnvelope] = try await api().get("/family/live")
+        guard version == generation else { return }
+        var positions: [String: FamilyPosition] = [:]
+        for row in rows {
+            let position: FamilyPosition? = try? unseal(row.box, from: row._id, label: "live:" + row._id)
+            positions[row._id] = position
+        }
+        family = positions
+    }
+
+    private func sendFamilyPosition(_ position: FamilyPosition?) async throws {
+        let api = try api()
+        guard let position else {
+            _ = try await api.request("/family/live", method: "DELETE")
+            return
+        }
+        guard let user else { return }
+        let recipients = users.filter { $0.key != nil && $0.id != user.id }.map(\.id) + [user.id]
+        let box = try seal(position, to: recipients, label: "live:" + user.id)
+        _ = try await api.send("/family/live", MessageRequest(box: box), method: "PUT")
+    }
+
+    func driveHistory() async throws -> [DriveRecord] {
+        guard let owner = user?.id else { return [] }
+        let api = try api()
+        var results: [DriveRecord] = []
+        var next = ""
+        while !Task.isCancelled {
+            let page: [FamilyEnvelope] = try await api.get("/drives" + next)
+            for row in page {
+                if let record: DriveRecord = try? unseal(row.box, from: owner, label: "drive:" + row._id) {
+                    results.append(record)
+                }
+            }
+            guard page.count == 20, let after = page.last?._id else { break }
+            next = "?after=" + after
+        }
+        return results.sorted { $0.started > $1.started }
+    }
+
+    func saveDrive(_ drive: DriveRecord) async throws {
+        guard let owner = user?.id else { throw AppError("Sign in before saving a drive.") }
+        let box = try seal(drive, to: [owner], label: "drive:" + drive.id)
+        _ = try await api().send("/drives/" + drive.id, MessageRequest(box: box), method: "PUT")
+    }
+
+    func deleteDrive(_ drive: DriveRecord) async throws {
+        _ = try await api().request("/drives/" + drive.id, method: "DELETE")
     }
 
     func share(_ payload: Payload) async throws {

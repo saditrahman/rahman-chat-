@@ -13,11 +13,13 @@
 		3E09613EF45224CB7DFEAD3E /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = C529E2FF402F03383F8E19FE /* WebRTC */; };
 		441480368D63EB55770ECE07 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC0F7F593983EDDD884C0B8 /* Sheets.swift */; };
 		4FFF9E4B8DD5719D11D75775 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 943193FD57FCB9B6D659E01F /* Conversation.swift */; };
+		658F31868C0698B7C465D792 /* Journeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A06DC0FB21FF406B2235F2 /* Journeys.swift */; };
 		6B5F79694BB3279B43366C66 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D471931B57C9C0F4F2A70A70 /* Assets.xcassets */; };
 		76B2881C3E6DCCBDDA7F8502 /* RahmanChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */; };
 		7F49AA0C63B02E7037194849 /* party.gif in Resources */ = {isa = PBXBuildFile; fileRef = 7FB165E4DC670DC32BC2E7F8 /* party.gif */; };
 		9CAAF0CA9AC48ECA52211EF9 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF1A49986B803C75B57D5446 /* ChatStore.swift */; };
 		A4A2F6EC42DC574845037B75 /* hello.gif in Resources */ = {isa = PBXBuildFile; fileRef = 84ED7FAE408C07B599025357 /* hello.gif */; };
+		AE0A07CE8C2368D5516A4B20 /* Garage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FF69D486DF16949A550641D /* Garage.swift */; };
 		C07377C6D3EB735A5717422B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239723F33BD92A8C74AD38A2 /* Models.swift */; };
 		D397CE112C3612AA68BB37BC /* Inbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2676534C576B805153C1B0D /* Inbox.swift */; };
 /* End PBXBuildFile section */
@@ -27,7 +29,9 @@
 		0FC0F7F593983EDDD884C0B8 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
 		10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RahmanChatApp.swift; sourceTree = "<group>"; };
 		239723F33BD92A8C74AD38A2 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		44A06DC0FB21FF406B2235F2 /* Journeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Journeys.swift; sourceTree = "<group>"; };
 		642AC7EB2B3CBDE5BF4597AB /* Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Calls.swift; sourceTree = "<group>"; };
+		6FF69D486DF16949A550641D /* Garage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Garage.swift; sourceTree = "<group>"; };
 		7FB165E4DC670DC32BC2E7F8 /* party.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = party.gif; sourceTree = "<group>"; };
 		84ED7FAE408C07B599025357 /* hello.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = hello.gif; sourceTree = "<group>"; };
 		943193FD57FCB9B6D659E01F /* Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Conversation.swift; sourceTree = "<group>"; };
@@ -75,7 +79,9 @@
 				642AC7EB2B3CBDE5BF4597AB /* Calls.swift */,
 				EF1A49986B803C75B57D5446 /* ChatStore.swift */,
 				943193FD57FCB9B6D659E01F /* Conversation.swift */,
+				6FF69D486DF16949A550641D /* Garage.swift */,
 				D2676534C576B805153C1B0D /* Inbox.swift */,
+				44A06DC0FB21FF406B2235F2 /* Journeys.swift */,
 				239723F33BD92A8C74AD38A2 /* Models.swift */,
 				DA9CD6D346FBA6163627794B /* Privacy.swift */,
 				10EEF9CE5539FF197AB12B39 /* RahmanChatApp.swift */,
@@ -171,7 +177,9 @@
 				27C18F4CC1A154920B1AC159 /* Calls.swift in Sources */,
 				9CAAF0CA9AC48ECA52211EF9 /* ChatStore.swift in Sources */,
 				4FFF9E4B8DD5719D11D75775 /* Conversation.swift in Sources */,
+				AE0A07CE8C2368D5516A4B20 /* Garage.swift in Sources */,
 				D397CE112C3612AA68BB37BC /* Inbox.swift in Sources */,
+				658F31868C0698B7C465D792 /* Journeys.swift in Sources */,
 				C07377C6D3EB735A5717422B /* Models.swift in Sources */,
 				32B49944B199C3707E8686D0 /* Privacy.swift in Sources */,
 				76B2881C3E6DCCBDDA7F8502 /* RahmanChatApp.swift in Sources */,

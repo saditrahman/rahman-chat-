@@ -43,7 +43,12 @@ const list = async (name, query, test, sort, limit=100) => db ?
   }).slice(0,limit);
 const token = () => randomBytes(32).toString('hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
+async function upsert(name, id, data) {
+  if (db) await db.collection(name).updateOne({_id:id}, {$set:data}, {upsert:true});
+  else table(name).set(id, {_id:id,...data});
+}
 const secret = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const uuid = value => typeof value === 'string' && /^[a-f0-9-]{36}$/i.test(value);
 const text = (value, size) => typeof value === 'string' && value.length <= size;
 const expires = seconds => new Date(Date.now()+seconds*1000);
 const makeHash = (value, salt) => scryptSync(value,salt,32).toString('hex');
@@ -60,8 +65,10 @@ const createUser = async (email,name) => {
   return invite;
 };
 if (db) {
-  await Promise.all(['sessions','stories','signals'].map(name => db.collection(name).createIndex({expires:1},{expireAfterSeconds:0})));
+  await Promise.all(['sessions','stories','signals','live'].map(name => db.collection(name).createIndex({expires:1},{expireAfterSeconds:0})));
   await db.collection('messages').createIndex({chat:1,time:-1,_id:-1});
+  await db.collection('receipts').createIndex({chat:1,message:1});
+  await db.collection('drives').createIndex({owner:1,ownerKey:1,_id:1});
 }
 if (process.argv.includes('--invite')) {
   const [, , , email, ...name] = process.argv;
@@ -191,6 +198,80 @@ app.post('/api/chats/:id/messages',async (req,res)=>{
   else await patch('chats',row.chat,{updated:row.time});
   res.status(201).json(row);
 });
+app.post('/api/chats/:id/receipts',async(req,res)=>{
+  const {delivered=[],seen=[],check=[]}=req.body;
+  if (![delivered,seen,check].every(ids=>Array.isArray(ids) && ids.length<=100 && ids.every(secret))) return res.sendStatus(400);
+  const chat=req.chat._id, user=req.user._id;
+  const seenSet=new Set(seen);
+  const ids=[...new Set([...delivered,...seen])];
+  if (ids.length) {
+    const rows=await list('messages',{_id:{$in:ids},chat,from:{$ne:user}},
+      row=>row.chat===chat && row.from!==user && ids.includes(row._id),{},200);
+    await Promise.all(rows.map(row=>{
+      const id=digest(JSON.stringify([user,row._id]));
+      const level=seenSet.has(row._id)?2:1;
+      if (db) return db.collection('receipts').updateOne({_id:id}, {
+        $setOnInsert:{message:row._id,chat,user},$max:{level}
+      },{upsert:true});
+      const previous=table('receipts').get(id)?.level || 0;
+      return upsert('receipts',id,{message:row._id,chat,user,level:Math.max(level,previous)});
+    }));
+  }
+  const rows=check.length?await list('receipts',{chat,message:{$in:check}},
+    row=>row.chat===chat && check.includes(row.message),{},500):[];
+  const result={};
+  for (const row of rows) (result[row.message] ??= {})[row.user]=row.level;
+  res.json(result);
+});
+
+app.get('/api/family/live',async(req,res)=>{
+  const user=req.user._id, now=new Date();
+  const members = new Map((await dir()).map(member=>[member._id,member.version]));
+  const rows=await list('live',{audience:user,expires:{$gt:now}},
+    row=>row.audience.includes(user) && row.expires>now,{expires:-1});
+  res.json(rows.filter(row=>members.get(row._id)===row.version));
+});
+app.put('/api/family/live',async(req,res)=>{
+  const {box}=req.body;
+  const audience=(await dir()).filter(member=>member.key).map(member=>member._id);
+  if (!boxValid(box,audience) || box.data.length>8192) return res.sendStatus(400);
+  const id=req.user._id;
+  await upsert('live',id,{box,audience,version:req.user.version,expires:expires(90)});
+  res.sendStatus(204);
+});
+app.delete('/api/family/live',async(req,res)=>{
+  await del('live',req.user._id);
+  res.sendStatus(204);
+});
+app.get('/api/drives',async(req,res)=>{
+  const {after}=req.query;
+  if (after!==undefined && !uuid(after)) return res.sendStatus(400);
+  const owner=req.user._id, ownerKey=req.user.key.exchange;
+  const rows=await list('drives',{owner,ownerKey,...(after?{_id:{$gt:after}}:{})},
+    row=>row.owner===owner && row.ownerKey===ownerKey && (!after || row._id>after),{_id:1},20);
+  res.json(rows.map(({_id,box})=>({_id,box})));
+});
+app.put('/api/drives/:id',async(req,res)=>{
+  const id=req.params.id, owner=req.user._id, ownerKey=req.user.key.exchange;
+  const box=req.body.box;
+  if (!uuid(id) || !boxValid(box,[owner]) || box.data.length>2500000) return res.sendStatus(400);
+  const prior=await get('drives',id);
+  if (prior && (prior.owner!==owner || prior.ownerKey!==ownerKey)) return res.sendStatus(404);
+  if (prior) await patch('drives',id,{box},{owner,ownerKey});
+  else {
+    try { await put('drives',{_id:id,owner,ownerKey,box}); }
+    catch(error) { if (error.code===11000) return res.sendStatus(409); throw error; }
+  }
+  res.sendStatus(204);
+});
+app.delete('/api/drives/:id',async(req,res)=>{
+  if (!uuid(req.params.id)) return res.sendStatus(400);
+  const row=await get('drives',req.params.id);
+  if (row?.owner!==req.user._id || row.ownerKey!==req.user.key.exchange) return res.sendStatus(404);
+  await del('drives',row._id);
+  res.sendStatus(204);
+});
+
 app.get('/api/stories',async (req,res)=>{
   const now = new Date();
   res.json(await list('stories',{expires:{$gt:now},audience:req.user._id},row=>row.expires>now && row.audience.includes(req.user._id),{time:1}));

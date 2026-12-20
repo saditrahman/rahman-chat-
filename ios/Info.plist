@@ -30,12 +30,13 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Rahman Chat uses your local network to connect to a development server or a call participant.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Rahman Chat reads your location only when you choose to send it.</string>
+	<string>Rahman Chat uses location when you choose to share it or record a drive, including in the background.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Rahman Chat uses your microphone for calls and voice messages.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

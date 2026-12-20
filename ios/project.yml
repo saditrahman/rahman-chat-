@@ -23,7 +23,7 @@ targets:
       properties:
         CFBundleDisplayName: Rahman Chat
         UILaunchScreen: {}
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, location]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -35,7 +35,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Rahman Chat uses the camera when you join a video call.
         NSMicrophoneUsageDescription: Rahman Chat uses your microphone for calls and voice messages.
-        NSLocationWhenInUseUsageDescription: Rahman Chat reads your location only when you choose to send it.
+        NSLocationWhenInUseUsageDescription: Rahman Chat uses location when you choose to share it or record a drive, including in the background.
         NSLocalNetworkUsageDescription: Rahman Chat uses your local network to connect to a development server or a call participant.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

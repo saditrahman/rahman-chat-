@@ -9,7 +9,7 @@ struct InboxScreen: View {
     @State private var sheet: InboxSheet?
 
     private enum InboxSheet: String, Identifiable {
-        case compose, settings, story
+        case compose, settings, story, familyMap, garage
         var id: String { rawValue }
     }
     @State private var viewing: Story?
@@ -36,7 +36,12 @@ struct InboxScreen: View {
                     Button { sheet = .settings } label: { MemberAvatar(member: store.user, size: 32) }
                         .accessibilityLabel("Settings")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Family Map", systemImage: "map") { sheet = .familyMap }
+                        Button("Garage", systemImage: "steeringwheel") { sheet = .garage }
+                    } label: { Image(systemName: "square.grid.2x2") }
+                        .accessibilityLabel("Family tools")
                     Button { sheet = .compose } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("New conversation")
                 }
@@ -48,6 +53,8 @@ struct InboxScreen: View {
             case .compose: NewConversation()
             case .settings: SettingsScreen()
             case .story: NewStoryScreen()
+            case .familyMap: FamilyMapScreen(tracker: store.journeys)
+            case .garage: GarageScreen(tracker: store.journeys)
             }
         }
         .fullScreenCover(item: $viewing) { story in
@@ -147,7 +154,8 @@ struct InboxScreen: View {
                                 if member.key != nil {
                                     Circle().fill(member.online == true ? .green : .gray).frame(width: 7, height: 7)
                                 }
-                                Text(member.key == nil ? "Invitation pending" : member.online == true ? "Online" : "Offline")
+                                Text(member.key == nil ? "Invitation pending" : store.family[member.id]?.driving == true
+                                     ? "Driving" : member.online == true ? "Online" : "Offline")
                             }.foregroundStyle(Palette.muted).font(.caption)
                         }
                         Spacer()

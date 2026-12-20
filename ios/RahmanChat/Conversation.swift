@@ -33,8 +33,12 @@ struct ConversationScreen: View {
                                                    description: Text("Send a message to \(store.title(chat))."))
                         }
                         ForEach(rows) { row in
-                            MessageRow(row: row, own: row.message.from == store.user?.id, member: store.member(row.message.from))
+                            MessageRow(row: row, own: row.message.from == store.user?.id,
+                                       member: store.member(row.message.from), receipt: store.receiptStatus[row.id] ?? "Sent")
                                 .id(row.id)
+                                .modifier(ReceiptVisibility { visible in
+                                    store.messageVisibility(row, chatID: chat.id, visible: visible)
+                                })
                         }
                     }.padding(15)
                 }
@@ -54,8 +58,9 @@ struct ConversationScreen: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 2) {
                         Text(store.title(chat)).font(.headline).lineLimit(1)
-                        Text(peer.online == true ? "Online" : "Offline")
-                            .font(.caption2).foregroundStyle(peer.online == true ? .green : Palette.muted)
+                        let driving = store.family[peer.id]?.driving == true
+                        Text(driving ? "Driving" : peer.online == true ? "Online" : "Offline")
+                            .font(.caption2).foregroundStyle(driving || peer.online == true ? .green : Palette.muted)
                     }
                 }
             }
@@ -214,6 +219,7 @@ private struct MessageRow: View {
     let row: OpenMessage
     let own: Bool
     let member: Member?
+    let receipt: String
     @State private var save = false
     @State private var file: DataDocument?
     @State private var fileName = "attachment"
@@ -232,6 +238,10 @@ private struct MessageRow: View {
                     .foregroundStyle(own ? .white : Palette.ink)
                     .background(own ? Palette.blue : .white, in: RoundedRectangle(cornerRadius: 13))
                     .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(own ? .clear : Palette.line) }
+                if own {
+                    Label(receipt, systemImage: receipt == "Seen" ? "checkmark.circle.fill" : "checkmark")
+                        .font(.caption2).foregroundStyle(receipt == "Seen" ? Palette.blue : Palette.muted)
+                }
             }
             if !own { Spacer(minLength: 29) }
         }
@@ -285,6 +295,19 @@ private struct MessageRow: View {
                 Text("Unsupported message").font(.subheadline)
             }
         } else { Text("This message could not be verified.").font(.subheadline) }
+    }
+}
+
+private struct ReceiptVisibility: ViewModifier {
+    let changed: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollVisibilityChange(threshold: 0.25, changed)
+                .onDisappear { changed(false) }
+        } else {
+            content.onAppear { changed(true) }.onDisappear { changed(false) }
+        }
     }
 }
 
