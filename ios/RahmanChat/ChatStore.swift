@@ -53,17 +53,17 @@ private struct API {
         self.token = token
     }
 
-    func get<T: Decodable>(_ path: String) async throws -> T {
-        try JSONDecoder().decode(T.self, from: await request(path))
+    func get<T: Decodable>(_ path: String, timeout: TimeInterval = 16) async throws -> T {
+        try JSONDecoder().decode(T.self, from: await request(path, timeout: timeout))
     }
 
     func send<T: Encodable>(_ path: String, _ data: T, method: String = "POST") async throws -> Data {
         try await request(path, method: method, body: JSONEncoder().encode(data))
     }
 
-    func request(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
+    func request(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 16) async throws -> Data {
         guard let url = URL(string: "/api" + path, relativeTo: address) else { throw AppError("Invalid request.") }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
@@ -112,7 +112,13 @@ final class ChatStore: ObservableObject {
         calls.displayName = { [weak self] id in self?.member(id)?.name ?? "Member" }
         calls.ice = { [weak self] in
             guard let self else { return [] }
-            return try await self.api().get("/ice")
+            do {
+                return try await self.api().get("/ice", timeout: 75)
+            } catch let error as URLError where error.code == .timedOut {
+                throw AppError("The call server took too long to respond. Wait a moment and try again.")
+            } catch let error as HTTPFailure where error.status == 401 {
+                throw AppError("Your sign-in has expired. Sign in again to place a call.")
+            }
         }
         calls.onError = { [weak self] error in self?.error = error.localizedDescription }
     }

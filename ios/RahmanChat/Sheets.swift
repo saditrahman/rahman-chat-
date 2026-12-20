@@ -123,38 +123,115 @@ struct NewStoryScreen: View {
     @State private var caption = ""
     @State private var theme = "blue"
     @State private var selection: PhotosPickerItem?
+    @State private var image: String?
+    @State private var loadingPhoto = false
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Write a caption…", text: $caption, axis: .vertical).lineLimit(3...8)
-                        .accessibilityIdentifier("storyCaption")
-                    PhotosPicker(selection: $selection, matching: .images) {
-                        Label(selection == nil ? "Choose a photo" : "Change photo", systemImage: "photo")
-                    }
-                    Picker("Card color", selection: $theme) {
-                        Text("Blue").tag("blue")
-                        Text("Midnight").tag("ink")
-                        Text("Indigo").tag("violet")
-                    }
-                } footer: {
-                    Text("Stories are visible to active circle members for 24 hours.")
-                }
-                Button("Share story") {
-                    busy = true
-                    store.perform {
-                        defer { busy = false }
-                        var image: String?
-                        if let selection { image = try await photo(selection, size: 1300) }
-                        try await store.share(Payload(type: "story", value: caption, image: image, theme: theme))
-                        dismiss()
-                    }
-                }.disabled(busy || caption.count > 500 || (selection == nil && caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        VStack(spacing: 14) {
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Text("New story").font(.headline)
+                Spacer()
+                Text("24h").font(.caption.monospacedDigit())
             }
-            .navigationTitle("Share a story")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            StoryCanvas(payload: Payload(type: "story", value: caption, image: image, theme: theme),
+                        showsPlaceholder: true)
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .overlay(alignment: .bottomTrailing) {
+                    if image != nil {
+                        Button { selection = nil; image = nil } label: {
+                            Image(systemName: "trash").padding(12)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }.accessibilityLabel("Remove photo").padding(12)
+                    }
+                }
+            TextField("Write a caption…", text: $caption, axis: .vertical)
+                .lineLimit(1...3).padding(12)
+                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityIdentifier("storyCaption")
+            HStack {
+                PhotosPicker(selection: $selection, matching: .images) {
+                    Label(image == nil ? "Photo" : "Change photo", systemImage: "photo")
+                }
+                Spacer()
+                Picker("Card color", selection: $theme) {
+                    Text("Blue").tag("blue")
+                    Text("Midnight").tag("ink")
+                    Text("Indigo").tag("violet")
+                }.tint(.white)
+            }.font(.subheadline)
+            Button {
+                let payload = Payload(type: "story", value: caption, image: image, theme: theme)
+                busy = true
+                store.perform {
+                    defer { busy = false }
+                    try await store.share(payload)
+                    dismiss()
+                }
+            } label: {
+                if busy { ProgressView().tint(.white) }
+                else { Label("Share story", systemImage: "arrow.up.right") }
+            }
+            .buttonStyle(PrimaryButton())
+            .disabled(busy || loadingPhoto || caption.count > 500 ||
+                      (image == nil && caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        }
+        .padding(18)
+        .foregroundStyle(.white)
+        .background(Palette.ink.ignoresSafeArea())
+        .task(id: selection) {
+            guard let item = selection else { loadingPhoto = false; return }
+            loadingPhoto = true
+            defer { if item == selection { loadingPhoto = false } }
+            do {
+                let prepared = try await photo(item, size: 1300)
+                if !Task.isCancelled, item == selection { image = prepared }
+            } catch {
+                if !Task.isCancelled { store.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct StoryCanvas: View {
+    let payload: Payload?
+    var showsPlaceholder = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                LinearGradient(colors: [color, Palette.ink], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let image = imageFromPhoto(payload?.image) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+                if let caption = payload?.value, !caption.isEmpty {
+                    if payload?.image != nil {
+                        VStack {
+                            Spacer()
+                            Text(caption).font(.body.weight(.semibold)).multilineTextAlignment(.center)
+                                .padding(10).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 16).padding(.bottom, 22)
+                        }
+                    } else {
+                        Text(caption).font(.title2.bold()).multilineTextAlignment(.center)
+                            .minimumScaleFactor(0.45).padding(24)
+                    }
+                } else if payload == nil || (showsPlaceholder && payload?.image == nil) {
+                    Text(payload == nil ? "Story unavailable" : "Your story preview")
+                        .font(.headline).foregroundStyle(.white.opacity(0.75))
+                }
+            }
+        }.foregroundStyle(.white)
+    }
+
+    private var color: Color {
+        switch payload?.theme {
+        case "ink": .gray
+        case "violet": .indigo
+        default: Palette.blue
         }
     }
 }
@@ -162,80 +239,113 @@ struct NewStoryScreen: View {
 struct StoryScreen: View {
     @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let stories: [Story]
-    let start: String
-    @State private var index = 0
+    @State private var index: Int
     @State private var payload: Payload?
+    @State private var progress = 0.0
+    @State private var holding = false
+    @State private var manuallyPaused = false
     @State private var confirmDelete = false
+    @State private var deleting = false
+
+    init(stories: [Story], start: String) {
+        self.stories = stories
+        _index = State(initialValue: stories.firstIndex { $0.id == start } ?? 0)
+    }
 
     private var story: Story? { stories.indices.contains(index) ? stories[index] : nil }
+    private var paused: Bool { holding || manuallyPaused || confirmDelete || deleting || scenePhase != .active }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 15) {
-                VStack(spacing: 16) {
-                    HStack(spacing: 4) {
-                        ForEach(stories.indices, id: \.self) { n in
-                            Capsule().fill(.white.opacity(n <= index ? 1 : 0.35)).frame(height: 3)
-                        }
-                    }.accessibilityHidden(true)
-                    Spacer()
-                    if let image = imageFromPhoto(payload?.image) {
-                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 380)
-                    }
-                    if let payload { Text(payload.value ?? "").font(.title2.bold()).multilineTextAlignment(.center) }
-                    else { Text("Story unavailable").font(.headline) }
-                    Spacer()
+        VStack(spacing: 10) {
+            progressBar
+            HStack(spacing: 10) {
+                if let story {
+                    MemberAvatar(member: store.member(story.from), size: 34)
+                    Text(store.member(story.from)?.name ?? "Member").font(.subheadline.bold())
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(16)
-                .foregroundStyle(.white)
-                .background(
-                    LinearGradient(colors: [storyColor, Palette.ink], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 22)
-                )
-                HStack {
-                    Button { move(-1) } label: { Label("Previous", systemImage: "chevron.left") }
-                        .disabled(index == 0)
-                    Spacer()
-                    if story?.from == store.user?.id {
-                        Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                            .accessibilityLabel("Delete story")
-                        Spacer()
-                    }
-                    Button { move(1) } label: { Label("Next", systemImage: "chevron.right") }
-                        .disabled(index >= stories.count - 1)
-                }.font(.subheadline)
-            }.padding(17)
-                .navigationTitle(story.flatMap { store.member($0.from)?.name } ?? "Story")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-                .confirmationDialog("Delete this story?", isPresented: $confirmDelete) {
-                    Button("Delete", role: .destructive) {
-                        if let story { store.perform { try await store.delete(story); dismiss() } }
-                    }
+                Spacer()
+                Button { manuallyPaused.toggle() } label: {
+                    Image(systemName: manuallyPaused ? "play.fill" : "pause.fill")
+                }.accessibilityLabel(manuallyPaused ? "Play story" : "Pause story")
+                if story?.from == store.user?.id {
+                    Button { confirmDelete = true } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("Story options")
                 }
-                .task {
-                    index = stories.firstIndex { $0.id == start } ?? 0
-                    update()
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.headline) }
+                    .accessibilityLabel("Close stories")
+            }
+            .buttonStyle(.borderless).tint(.white)
+            ZStack {
+                StoryCanvas(payload: payload)
+                HStack(spacing: 0) {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { move(-1) }
+                        .accessibilityLabel("Previous story").accessibilityAddTraits(.isButton)
+                        .accessibilityAction { move(-1) }
+                    Color.clear.contentShape(Rectangle()).onTapGesture { move(1) }
+                        .accessibilityLabel("Next story").accessibilityAddTraits(.isButton)
+                        .accessibilityAction { move(1) }
                 }
+                .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
+                    if value.translation.height > abs(value.translation.width) && value.translation.height > 70 {
+                        dismiss()
+                    }
+                })
+                .onLongPressGesture(minimumDuration: 0.25, pressing: { holding = $0 }, perform: {})
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .foregroundStyle(.white).background(Palette.ink.ignoresSafeArea())
+        .task(id: index) {
+            progress = 0
+            guard let story else { return }
+            payload = try? store.read(story)
+            let duration = payload?.image != nil && (payload?.value ?? "").count < 80 ? 6.0 : 10.0
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                if paused { continue }
+                progress = min(1, progress + 0.05 / duration)
+                if progress >= 1 { move(1); return }
+            }
+        }
+        .confirmationDialog("Story options", isPresented: $confirmDelete) {
+            Button("Delete story", role: .destructive) {
+                guard let story else { return }
+                deleting = true
+                store.perform {
+                    defer { deleting = false }
+                    try await store.delete(story)
+                    dismiss()
+                }
+            }
         }
     }
 
-    private var storyColor: Color {
-        switch payload?.theme {
-        case "ink": .gray
-        case "violet": .indigo
-        default: Palette.blue
-        }
+    private var progressBar: some View {
+        HStack(spacing: 4) {
+            if let owner = story?.from {
+                ForEach(stories.indices.filter { stories[$0].from == owner }, id: \.self) { slot in
+                    GeometryReader { geometry in
+                        Capsule().fill(.white.opacity(0.24))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.white).frame(
+                                    width: geometry.size.width * (slot < index ? 1 : slot == index ? progress : 0)
+                                )
+                            }
+                    }.frame(height: 3)
+                }
+            }
+        }.accessibilityHidden(true)
     }
 
     private func move(_ step: Int) {
-        guard stories.indices.contains(index + step) else { return }
-        index += step
-        update()
+        let next = index + step
+        if stories.indices.contains(next) { index = next }
+        else if step > 0 { dismiss() }
+        else { progress = 0 }
     }
-
-    private func update() { payload = story.flatMap { try? store.read($0) } }
 }
 
 struct CallPresentation: ViewModifier {

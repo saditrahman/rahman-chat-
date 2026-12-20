@@ -50,8 +50,12 @@ struct InboxScreen: View {
             case .story: NewStoryScreen()
             }
         }
-        .sheet(item: $viewing) { story in
-            StoryScreen(stories: store.stories.filter { $0.from == story.from }, start: story.id)
+        .fullScreenCover(item: $viewing) { story in
+            let grouped = Dictionary(grouping: store.stories, by: \.from)
+            let authors = store.stories.map(\.from).reduce(into: [String]()) { order, id in
+                if !order.contains(id) { order.append(id) }
+            }
+            StoryScreen(stories: authors.flatMap { grouped[$0] ?? [] }, start: story.id)
         }
         .onChange(of: store.selected) { _, chat in
             if let chat, path.last?.id != chat.id { path = [chat] }
