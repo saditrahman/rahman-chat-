@@ -68,6 +68,7 @@ if (db) {
   await Promise.all(['sessions','stories','signals','live'].map(name => db.collection(name).createIndex({expires:1},{expireAfterSeconds:0})));
   await db.collection('messages').createIndex({chat:1,time:-1,_id:-1});
   await db.collection('receipts').createIndex({chat:1,message:1});
+  await db.collection('clearedChats').createIndex({owner:1});
   await db.collection('drives').createIndex({owner:1,ownerKey:1,_id:1});
 }
 if (process.argv.includes('--invite')) {
@@ -150,9 +151,15 @@ app.get('/api/directory',async (req,res)=>{
     ...view(user), online: Boolean(user.key) && now - (user.lastSeen || 0) <= 30000
   })));
 });
+const clearKey = (owner,chat) => digest(JSON.stringify([owner,chat]));
 app.get('/api/chats',async (req,res)=>{
-  const id = req.user._id;
-  res.json(await list('chats',{members:id},row=>row.members.includes(id),{updated:-1}));
+  const owner=req.user._id;
+  const [chats,cleared]=await Promise.all([
+    list('chats',{members:owner},row=>row.members.includes(owner),{updated:-1}),
+    list('clearedChats',{owner},row=>row.owner===owner,{through:-1},1000)
+  ]);
+  const limits=new Map(cleared.map(row=>[row.chat,row.through]));
+  res.json(chats.filter(chat=>chat.updated>(limits.get(chat._id) ?? 0)));
 });
 app.post('/api/chats',async (req,res)=>{
   const {members,name} = req.body;
@@ -174,6 +181,7 @@ app.use('/api/chats/:id',async (req,res,next)=>{
   req.chat = chat;
   next();
 });
+app.get('/api/chats/:id',(req,res)=>res.json(req.chat));
 app.get('/api/chats/:id/messages',async (req,res)=>{
   const chat = req.chat._id;
   const {before,after,cursor,latest} = req.query;
@@ -185,10 +193,14 @@ app.get('/api/chats/:id/messages',async (req,res)=>{
   const direction = newer ? 1 : -1;
   const range = bounded ? {$or:[{time:{[op]:cutoff}},{time:cutoff,_id:{[op]:cursor}}]} : {};
   const compare = (a,b) => newer ? a>b : a<b;
-  const rows = await list('messages',{chat,...range},row=>row.chat===chat && (
+  const owner=req.user._id;
+  const through=(await get('clearedChats',clearKey(owner,chat)))?.through ?? 0;
+  const rows = await list('messages',{chat,time:{$gt:through},removed:{$ne:true},hiddenFor:{$ne:owner},...range},
+    row=>row.chat===chat && row.time>through && !row.removed && !row.hiddenFor?.includes(owner) && (
     !bounded || compare(row.time,cutoff) || row.time===cutoff && compare(row._id,cursor)
   ),{time:direction,_id:direction},latest==='1'?1:20);
-  res.json(newer?rows:rows.reverse());
+  const visible=rows.map(({hiddenFor,...row})=>row);
+  res.json(newer?visible:visible.reverse());
 });
 app.post('/api/chats/:id/messages',async (req,res)=>{
   if (!boxValid(req.body.box,req.chat.members)) return res.sendStatus(400);
@@ -198,9 +210,38 @@ app.post('/api/chats/:id/messages',async (req,res)=>{
   else await patch('chats',row.chat,{updated:row.time});
   res.status(201).json(row);
 });
+app.delete('/api/chats/:id/history',async(req,res)=>{
+  const owner=req.user._id, chat=req.chat._id;
+  const id=clearKey(owner,chat), through=Date.now();
+  if (db) await db.collection('clearedChats').updateOne({_id:id},{
+    $setOnInsert:{owner,chat},$max:{through}
+  },{upsert:true});
+  else await upsert('clearedChats',id,{owner,chat,through});
+  res.json({through});
+});
+app.delete('/api/chats/:id/messages/:message',async(req,res)=>{
+  const {message}=req.params, {scope}=req.query;
+  if (!secret(message) || !['me','everyone'].includes(scope)) return res.sendStatus(400);
+  const row=await get('messages',message), owner=req.user._id;
+  if (!row || row.chat!==req.chat._id) return res.sendStatus(404);
+  if (scope==='everyone') {
+    if (row.from!==owner) return res.sendStatus(403);
+    if (db) await db.collection('messages').updateOne({_id:message},{$set:{removed:true},$unset:{box:''}});
+    else {
+      const {box,...metadata}=table('messages').get(message);
+      table('messages').set(message,{...metadata,removed:true});
+    }
+  } else if (db) {
+    await db.collection('messages').updateOne({_id:message},{$addToSet:{hiddenFor:owner}});
+  } else {
+    const current=table('messages').get(message);
+    await patch('messages',message,{hiddenFor:[...new Set([...(current.hiddenFor ?? []),owner])]});
+  }
+  res.sendStatus(204);
+});
 app.post('/api/chats/:id/receipts',async(req,res)=>{
-  const {delivered=[],seen=[],check=[]}=req.body;
-  if (![delivered,seen,check].every(ids=>Array.isArray(ids) && ids.length<=100 && ids.every(secret))) return res.sendStatus(400);
+  const {delivered=[],seen=[],check=[],visibility}=req.body;
+  if (![delivered,seen,check,...(visibility===undefined?[]:[visibility])].every(ids=>Array.isArray(ids) && ids.length<=100 && ids.every(secret))) return res.sendStatus(400);
   const chat=req.chat._id, user=req.user._id;
   const seenSet=new Set(seen);
   const ids=[...new Set([...delivered,...seen])];
@@ -221,7 +262,13 @@ app.post('/api/chats/:id/receipts',async(req,res)=>{
     row=>row.chat===chat && check.includes(row.message),{},500):[];
   const result={};
   for (const row of rows) (result[row.message] ??= {})[row.user]=row.level;
-  res.json(result);
+  if (visibility===undefined) return res.json(result);
+  const through=(await get('clearedChats',clearKey(user,chat)))?.through ?? 0;
+  const hidden=visibility.length?await list('messages',{
+    chat,_id:{$in:visibility},$or:[{removed:true},{hiddenFor:user},{time:{$lte:through}}]
+  },row=>row.chat===chat && visibility.includes(row._id) &&
+    (row.removed || row.hiddenFor?.includes(user) || row.time<=through),{},100):[];
+  res.json({receipts:result,removed:hidden.map(row=>row._id),through});
 });
 
 app.get('/api/family/live',async(req,res)=>{

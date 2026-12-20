@@ -79,6 +79,12 @@ private struct API {
     }
 }
 
+private struct ReceiptVisibilityResult: Decodable {
+    let receipts: [String: [String: Int]]
+    let removed: [String]
+    let through: Int64
+}
+
 @MainActor
 final class ChatStore: ObservableObject {
     @Published private(set) var user: Member?
@@ -106,6 +112,8 @@ final class ChatStore: ObservableObject {
     private var pendingSeen: [String: Set<String>] = [:]
     private var visibleMessages: [String: Set<String>] = [:]
     private var acknowledgedSeen: Set<String> = []
+    private var clearedThrough: [String: Int64] = [:]
+    private var removedMessages: Set<String> = []
     private var mapUsers = 0
     private var nextFamilyRefresh = Date.distantPast
 
@@ -232,6 +240,8 @@ final class ChatStore: ObservableObject {
         pendingSeen = [:]
         visibleMessages = [:]
         acknowledgedSeen = []
+        clearedThrough = [:]
+        removedMessages = []
         DeviceVault.clear()
         user = nil
         connection = nil
@@ -293,11 +303,14 @@ final class ChatStore: ObservableObject {
         let (members, rooms, latestStories, incoming) = try await (directory, conversations, cards, signals)
         guard version == generation else { return }
         if users != members { users = members }
-        if chats != rooms { chats = rooms }
+        let visibleRooms = rooms.filter { $0.updated > (clearedThrough[$0.id] ?? 0) }
+        if chats != visibleRooms { chats = visibleRooms }
         if stories.map(\.id) != latestStories.map(\.id) { stories = latestStories }
         if let id = user?.id { user = member(id) }
         for signal in incoming where version == generation {
-            guard let chat = rooms.first(where: { $0.id == signal.chat }) else { continue }
+            var room = rooms.first(where: { $0.id == signal.chat })
+            if room == nil { room = try? await api.get("/chats/\(signal.chat)") }
+            guard let chat = room, version == generation else { continue }
             do {
                 let data: SignalData = try unseal(signal.data, from: signal.from, label: signalLabel(
                     chat.id, signal.call, signal.from, signal.to, signal.type
@@ -309,10 +322,10 @@ final class ChatStore: ObservableObject {
             _ = try await api.send("/signals/ack", ["id": signal.id])
         }
         if let selected, version == generation { try await load(selected) }
-        for room in rooms where room.id != selected?.id && (previews[room.id]?.message.time ?? 0) < room.updated {
+        for room in visibleRooms where room.id != selected?.id && (previews[room.id]?.message.time ?? 0) < room.updated {
             let rows: [Message] = try await api.get("/chats/\(room.id)/messages?latest=1")
             guard version == generation else { return }
-            if let row = rows.first {
+            if let row = rows.first, isVisible(row, chatID: room.id) {
                 let message = decode(row, chatID: room.id)
                 previews[room.id] = message
                 enqueueDelivery([message], chatID: room.id)
@@ -328,7 +341,9 @@ final class ChatStore: ObservableObject {
     func create(_ ids: [String], name: String = "") async throws {
         let data = try await api().send("/chats", ConversationRequest(members: ids, name: name))
         let chat = try JSONDecoder().decode(Conversation.self, from: data)
-        if !chats.contains(where: { $0.id == chat.id }) { chats.insert(chat, at: 0) }
+        if chat.updated > (clearedThrough[chat.id] ?? 0), !chats.contains(where: { $0.id == chat.id }) {
+            chats.insert(chat, at: 0)
+        }
         selected = chat
         try await load(chat)
     }
@@ -342,7 +357,7 @@ final class ChatStore: ObservableObject {
         guard version == generation, !rows.isEmpty else { return }
         let existing = histories[chat.id] ?? []
         let known = Set(existing.map(\.id))
-        let new = rows.filter { !known.contains($0.id) }.map { decode($0, chatID: chat.id) }
+        let new = rows.filter { !known.contains($0.id) && isVisible($0, chatID: chat.id) }.map { decode($0, chatID: chat.id) }
         guard !new.isEmpty else { return }
         let merged = (existing + new).sorted {
             ($0.message.time, $0.id) < ($1.message.time, $1.id)
@@ -350,6 +365,42 @@ final class ChatStore: ObservableObject {
         histories[chat.id] = merged
         enqueueDelivery(new, chatID: chat.id)
         previews[chat.id] = merged.last
+    }
+
+    private func isVisible(_ message: Message, chatID: String) -> Bool {
+        message.time > (clearedThrough[chatID] ?? 0) && !removedMessages.contains(message.id)
+    }
+
+    private func applyRemoval(_ removed: [String], through: Int64, chatID: String) {
+        clearedThrough[chatID] = max(through, clearedThrough[chatID] ?? 0)
+        removedMessages.formUnion(removed)
+        if let rows = histories[chatID] {
+            let remaining = rows.filter { isVisible($0.message, chatID: chatID) }
+            if remaining.count != rows.count { histories[chatID] = remaining }
+        }
+        if let preview = previews[chatID], !isVisible(preview.message, chatID: chatID) {
+            previews.removeValue(forKey: chatID)
+        }
+        if chats.contains(where: { $0.id == chatID && $0.updated <= through }) {
+            chats.removeAll { $0.id == chatID && $0.updated <= through }
+        }
+        for id in removed { receiptStatus.removeValue(forKey: id) }
+    }
+
+    func deleteMessage(_ row: OpenMessage, in chat: Conversation, forEveryone: Bool) async throws {
+        let version = generation
+        let scope = forEveryone ? "everyone" : "me"
+        _ = try await api().request("/chats/\(chat.id)/messages/\(row.id)?scope=\(scope)", method: "DELETE")
+        guard version == generation else { return }
+        applyRemoval([row.id], through: 0, chatID: chat.id)
+    }
+
+    func deleteChat(_ chat: Conversation) async throws {
+        let version = generation
+        let data = try await api().request("/chats/\(chat.id)/history", method: "DELETE")
+        let result = try JSONDecoder().decode([String: Int64].self, from: data)
+        guard version == generation, let through = result["through"] else { return }
+        applyRemoval([], through: through, chatID: chat.id)
     }
 
     func send(_ payload: Payload, to chat: Conversation) async throws {
@@ -379,26 +430,39 @@ final class ChatStore: ObservableObject {
         guard let api = try? api(), let owner = user?.id else { return }
         let active = selected
         let ids = Set(pendingDelivery.keys).union(pendingSeen.keys)
-            .union(active.map { [$0.id] } ?? [])
+            .union(active.map { [$0.id] } ?? []).union(previews.keys)
         for chatID in ids {
             guard version == generation else { return }
             let delivered = Array((pendingDelivery[chatID] ?? []).prefix(100))
             let seen = Array((pendingSeen[chatID] ?? []).prefix(100))
             let check = Array((active?.id == chatID ? histories[chatID] ?? [] : [])
                 .filter { $0.message.from == owner }.suffix(100).map(\.id))
-            guard !delivered.isEmpty || !seen.isEmpty || !check.isEmpty else { continue }
+            let tracked = active?.id == chatID ? (histories[chatID] ?? []).map(\.id)
+                : previews[chatID].map { [$0.id] } ?? []
+            let visibility = Array(tracked.suffix(100))
+            guard !delivered.isEmpty || !seen.isEmpty || !check.isEmpty || !visibility.isEmpty else { continue }
             guard let data = try? await api.send("/chats/\(chatID)/receipts", [
-                "delivered": delivered, "seen": seen, "check": check
-            ]), let result = try? JSONDecoder().decode([String: [String: Int]].self, from: data),
+                "delivered": delivered, "seen": seen, "check": check, "visibility": visibility
+            ]), let result = try? JSONDecoder().decode(ReceiptVisibilityResult.self, from: data),
                 version == generation else { continue }
+            applyRemoval(result.removed, through: result.through, chatID: chatID)
+            let older = Array(tracked.dropLast(visibility.count))
+            for start in stride(from: 0, to: older.count, by: 100) {
+                let batch = Array(older[start..<min(start + 100, older.count)])
+                guard let data = try? await api.send("/chats/\(chatID)/receipts", ["visibility": batch]),
+                      let extra = try? JSONDecoder().decode(ReceiptVisibilityResult.self, from: data),
+                      version == generation else { break }
+                applyRemoval(extra.removed, through: extra.through, chatID: chatID)
+            }
+            guard version == generation else { return }
             pendingDelivery[chatID]?.subtract(delivered)
             pendingSeen[chatID]?.subtract(seen)
             acknowledgedSeen.formUnion(seen)
             if pendingDelivery[chatID]?.isEmpty == true { pendingDelivery.removeValue(forKey: chatID) }
             if pendingSeen[chatID]?.isEmpty == true { pendingSeen.removeValue(forKey: chatID) }
             let peers = (active?.members ?? []).filter { $0 != owner }
-            for id in check where !peers.isEmpty {
-                let levels = peers.map { result[id]?[$0] ?? 0 }
+            for id in check where !peers.isEmpty && !removedMessages.contains(id) {
+                let levels = peers.map { result.receipts[id]?[$0] ?? 0 }
                 let status = levels.allSatisfy { $0 >= 2 } ? "Seen"
                     : levels.allSatisfy { $0 >= 1 } ? "Delivered" : "Sent"
                 if receiptStatus[id] != status { receiptStatus[id] = status }

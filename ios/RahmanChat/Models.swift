@@ -45,6 +45,33 @@ struct Payload: Codable {
     var image: String? = nil
     var theme: String? = nil
     var duration: Int? = nil
+    var art: StoryArt? = nil
+}
+
+struct StoryArt: Codable {
+    var strokes: [StoryStroke] = []
+    var stickers: [StorySticker] = []
+    var isEmpty: Bool { strokes.isEmpty && stickers.isEmpty }
+}
+
+struct StoryStroke: Codable {
+    let ink: StoryInk
+    var points: [StoryPoint]
+}
+
+enum StoryInk: String, Codable, CaseIterable {
+    case white, black, blue, pink, yellow, mint
+}
+
+struct StoryPoint: Codable {
+    let x: Double
+    let y: Double
+}
+
+struct StorySticker: Codable, Identifiable {
+    var id = UUID()
+    let emoji: String
+    var point: StoryPoint
 }
 
 struct Message: Codable, Identifiable {

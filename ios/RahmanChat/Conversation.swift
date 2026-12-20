@@ -14,6 +14,8 @@ struct ConversationScreen: View {
     @State private var stickers = false
     @State private var details = false
     @State private var confirmLocation = false
+    @State private var removing: OpenMessage?
+    @State private var confirmsRemoval = false
     @StateObject private var recorder = VoiceRecorder()
     @StateObject private var locator = SingleLocation()
 
@@ -35,6 +37,12 @@ struct ConversationScreen: View {
                         ForEach(rows) { row in
                             MessageRow(row: row, own: row.message.from == store.user?.id,
                                        member: store.member(row.message.from), receipt: store.receiptStatus[row.id] ?? "Sent")
+                                .contextMenu {
+                                    Button("Remove message", systemImage: "trash", role: .destructive) {
+                                        removing = row
+                                        confirmsRemoval = true
+                                    }
+                                }
                                 .id(row.id)
                                 .modifier(ReceiptVisibility { visible in
                                     store.messageVisibility(row, chatID: chat.id, visible: visible)
@@ -108,6 +116,17 @@ struct ConversationScreen: View {
             }
         } message: {
             Text("Your coordinates are sent once to this conversation.")
+        }
+        .confirmationDialog("Remove this message?", isPresented: $confirmsRemoval, titleVisibility: .visible,
+                            presenting: removing) { row in
+            Button("Delete for me", role: .destructive) {
+                store.perform { try await store.deleteMessage(row, in: chat, forEveryone: false) }
+            }
+            if row.message.from == store.user?.id {
+                Button("Unsend for everyone", role: .destructive) {
+                    store.perform { try await store.deleteMessage(row, in: chat, forEveryone: true) }
+                }
+            }
         }
         .onDisappear { recorder.cancel() }
     }

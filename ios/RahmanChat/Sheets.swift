@@ -126,6 +126,17 @@ struct NewStoryScreen: View {
     @State private var image: String?
     @State private var loadingPhoto = false
     @State private var busy = false
+    @State private var art = StoryArt()
+    @State private var drawing = false
+    @State private var ink = StoryInk.white
+    @State private var stroke: StoryStroke?
+    @State private var pickingSticker = false
+
+    private var payload: Payload {
+        var preview = art
+        if let stroke { preview.strokes.append(stroke) }
+        return Payload(type: "story", value: caption, image: image, theme: theme, art: preview.isEmpty ? nil : preview)
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -136,17 +147,8 @@ struct NewStoryScreen: View {
                 Spacer()
                 Text("24h").font(.caption.monospacedDigit())
             }
-            StoryCanvas(payload: Payload(type: "story", value: caption, image: image, theme: theme),
-                        showsPlaceholder: true)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-                .overlay(alignment: .bottomTrailing) {
-                    if image != nil {
-                        Button { selection = nil; image = nil } label: {
-                            Image(systemName: "trash").padding(12)
-                                .background(.black.opacity(0.55), in: Circle())
-                        }.accessibilityLabel("Remove photo").padding(12)
-                    }
-                }
+            editor
+            if drawing { brushTools }
             TextField("Write a caption…", text: $caption, axis: .vertical)
                 .lineLimit(1...3).padding(12)
                 .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
@@ -155,7 +157,16 @@ struct NewStoryScreen: View {
                 PhotosPicker(selection: $selection, matching: .images) {
                     Label(image == nil ? "Photo" : "Change photo", systemImage: "photo")
                 }
+                if image != nil {
+                    Button { selection = nil; image = nil } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("Remove photo")
+                }
                 Spacer()
+                Button { drawing.toggle() } label: {
+                    Image(systemName: drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                }.accessibilityLabel(drawing ? "Finish drawing" : "Draw")
+                Button { drawing = false; pickingSticker = true } label: { Image(systemName: "face.smiling") }
+                    .accessibilityLabel("Add sticker").disabled(art.stickers.count >= 12)
                 Picker("Card color", selection: $theme) {
                     Text("Blue").tag("blue")
                     Text("Midnight").tag("ink")
@@ -163,11 +174,11 @@ struct NewStoryScreen: View {
                 }.tint(.white)
             }.font(.subheadline)
             Button {
-                let payload = Payload(type: "story", value: caption, image: image, theme: theme)
+                let card = payload
                 busy = true
                 store.perform {
                     defer { busy = false }
-                    try await store.share(payload)
+                    try await store.share(card)
                     dismiss()
                 }
             } label: {
@@ -176,11 +187,27 @@ struct NewStoryScreen: View {
             }
             .buttonStyle(PrimaryButton())
             .disabled(busy || loadingPhoto || caption.count > 500 ||
-                      (image == nil && caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                      (art.isEmpty && image == nil && caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }
         .padding(18)
         .foregroundStyle(.white)
         .background(Palette.ink.ignoresSafeArea())
+        .sheet(isPresented: $pickingSticker) {
+            NavigationStack {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 20) {
+                    ForEach(["❤️", "✨", "😂", "😍", "🎉", "🔥", "🥳", "👋", "🌈", "⭐️",
+                             "🚗", "📍", "☀️", "🌙", "🎵", "🦋", "💙", "☕️", "🌻", "✅"], id: \.self) { emoji in
+                        Button {
+                            let offset = Double(art.stickers.count % 4) * 0.06
+                            art.stickers.append(StorySticker(emoji: emoji, point: StoryPoint(x: 0.43 + offset, y: 0.36)))
+                            pickingSticker = false
+                        } label: { Text(emoji).font(.system(size: 34)).frame(minWidth: 44, minHeight: 44) }
+                    }
+                }.padding(24)
+                    .navigationTitle("Story stickers").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done") { pickingSticker = false } }
+            }.presentationDetents([.medium])
+        }
         .task(id: selection) {
             guard let item = selection else { loadingPhoto = false; return }
             loadingPhoto = true
@@ -193,11 +220,95 @@ struct NewStoryScreen: View {
             }
         }
     }
+
+    private var editor: some View {
+        GeometryReader { geometry in
+            ZStack {
+                StoryCanvas(payload: payload, showsPlaceholder: !drawing, showsStickers: false)
+                ForEach($art.stickers) { $sticker in
+                    Text(sticker.emoji).font(.system(size: 36))
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        .position(sticker.point.position(in: geometry.size))
+                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("storyEditor"))
+                            .onChanged { value in
+                                sticker.point = StoryPoint(value.location, in: geometry.size, inset: 0.07)
+                            })
+                        .contextMenu {
+                            Button("Remove sticker", systemImage: "trash", role: .destructive) {
+                                art.stickers.removeAll { $0.id == sticker.id }
+                            }
+                        }
+                }.allowsHitTesting(!drawing)
+                if drawing {
+                    Color.clear.contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("storyEditor"))
+                            .onChanged { value in
+                                guard art.strokes.count < 80 else { return }
+                                let point = StoryPoint(value.location, in: geometry.size)
+                                if stroke == nil {
+                                    stroke = StoryStroke(ink: ink, points: [point])
+                                } else if stroke?.points.count ?? 0 < 500 {
+                                    stroke?.points.append(point)
+                                }
+                            }
+                            .onEnded { _ in
+                                if let stroke { art.strokes.append(stroke) }
+                                stroke = nil
+                            })
+                }
+            }.coordinateSpace(name: "storyEditor")
+        }
+        .aspectRatio(9.0 / 16.0, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var brushTools: some View {
+        HStack {
+            ForEach(StoryInk.allCases, id: \.self) { color in
+                Button { ink = color } label: {
+                    Circle().fill(color.color).frame(width: 23, height: 23)
+                        .overlay { Circle().strokeBorder(.white, lineWidth: ink == color ? 2 : 0.5) }
+                        .frame(minWidth: 36, minHeight: 36)
+                }.accessibilityLabel(color.rawValue.capitalized)
+                    .accessibilityAddTraits(ink == color ? .isSelected : [])
+            }
+            Spacer()
+            Button {
+                if !art.strokes.isEmpty { art.strokes.removeLast() }
+            } label: { Image(systemName: "arrow.uturn.backward") }
+                .accessibilityLabel("Undo stroke").disabled(art.strokes.isEmpty)
+        }
+    }
+}
+
+private extension StoryPoint {
+    init(_ point: CGPoint, in size: CGSize, inset: Double = 0) {
+        self.init(x: min(1 - inset, max(inset, point.x / max(1, size.width))),
+                  y: min(1 - inset, max(inset, point.y / max(1, size.height))))
+    }
+
+    func position(in size: CGSize) -> CGPoint {
+        CGPoint(x: x * size.width, y: y * size.height)
+    }
+}
+
+private extension StoryInk {
+    var color: Color {
+        switch self {
+        case .white: .white
+        case .black: .black
+        case .blue: .cyan
+        case .pink: .pink
+        case .yellow: .yellow
+        case .mint: .mint
+        }
+    }
 }
 
 private struct StoryCanvas: View {
     let payload: Payload?
     var showsPlaceholder = false
+    var showsStickers = true
 
     var body: some View {
         GeometryReader { geometry in
@@ -219,9 +330,34 @@ private struct StoryCanvas: View {
                         Text(caption).font(.title2.bold()).multilineTextAlignment(.center)
                             .minimumScaleFactor(0.45).padding(24)
                     }
-                } else if payload == nil || (showsPlaceholder && payload?.image == nil) {
+                } else if payload == nil || (showsPlaceholder && payload?.image == nil && payload?.art == nil) {
                     Text(payload == nil ? "Story unavailable" : "Your story preview")
                         .font(.headline).foregroundStyle(.white.opacity(0.75))
+                }
+                if let art = payload?.art {
+                    Canvas { context, size in
+                        let width = max(2, min(size.width, size.height) * 0.012)
+                        for stroke in art.strokes {
+                            guard let first = stroke.points.first?.position(in: size) else { continue }
+                            if stroke.points.count == 1 {
+                                let dot = CGRect(x: first.x - width / 2, y: first.y - width / 2,
+                                                 width: width, height: width)
+                                context.fill(Path(ellipseIn: dot), with: .color(stroke.ink.color))
+                            } else {
+                                var path = Path()
+                                path.move(to: first)
+                                for point in stroke.points.dropFirst() { path.addLine(to: point.position(in: size)) }
+                                context.stroke(path, with: .color(stroke.ink.color),
+                                               style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                            }
+                        }
+                    }.allowsHitTesting(false)
+                    if showsStickers {
+                        ForEach(art.stickers) { sticker in
+                            Text(sticker.emoji).font(.system(size: 36))
+                                .position(sticker.point.position(in: geometry.size))
+                        }
+                    }
                 }
             }
         }.foregroundStyle(.white)
@@ -294,6 +430,7 @@ struct StoryScreen: View {
                 })
                 .onLongPressGesture(minimumDuration: 0.25, pressing: { holding = $0 }, perform: {})
             }
+            .aspectRatio(9.0 / 16.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 22))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

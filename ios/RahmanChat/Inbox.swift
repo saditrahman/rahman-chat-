@@ -13,6 +13,8 @@ struct InboxScreen: View {
         var id: String { rawValue }
     }
     @State private var viewing: Story?
+    @State private var removing: Conversation?
+    @State private var confirmsRemoval = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -69,6 +71,14 @@ struct InboxScreen: View {
         }
         .onChange(of: path) { _, current in
             if store.selected?.id != current.last?.id { store.selected = current.last }
+        }
+        .confirmationDialog("Delete this chat?", isPresented: $confirmsRemoval, titleVisibility: .visible,
+                            presenting: removing) { chat in
+            Button("Delete chat for me", role: .destructive) {
+                store.perform { try await store.deleteChat(chat) }
+            }
+        } message: { _ in
+            Text("This removes the history from your account. New messages can bring the chat back.")
         }
         .modifier(CallPresentation(calls: store.calls))
     }
@@ -132,6 +142,12 @@ struct InboxScreen: View {
                         }
                     }.padding(10).background(Palette.wash, in: RoundedRectangle(cornerRadius: 12))
                 }.buttonStyle(.plain)
+                .contextMenu {
+                    Button("Delete chat for me", systemImage: "trash", role: .destructive) {
+                        removing = chat
+                        confirmsRemoval = true
+                    }
+                }
                 .accessibilityIdentifier("chat-\(store.title(chat))")
             }
         }
