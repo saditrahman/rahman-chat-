@@ -9,6 +9,7 @@ struct FamilyMapScreen: View {
     @State private var camera: MapCameraPosition = .automatic
     @State private var initialFit = false
     @State private var confirmShare = false
+    @State private var followingDriver: String?
 
     private var members: [Member] { store.users.filter { $0.key != nil } }
 
@@ -17,23 +18,32 @@ struct FamilyMapScreen: View {
             VStack(spacing: 0) {
                 Map(position: $camera) {
                     ForEach(members) { member in
-                        if let point = store.family[member.id]?.point {
+                        if let position = store.family[member.id], let point = position.livePoint {
                             Annotation(member.name, coordinate: point.coordinate) {
-                                MemberAvatar(member: member, size: 32)
-                                    .padding(3).background(.background, in: Circle())
+                                VStack(spacing: 3) {
+                                    MemberAvatar(member: member, size: 32)
+                                        .padding(3).background(.background, in: Circle())
+                                    if position.driving {
+                                        Text(position.drivingLabel).font(.caption2.bold())
+                                            .padding(5).background(.regularMaterial, in: Capsule())
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if !store.family.values.compactMap(\.point).isEmpty {
-                        Button { fit() } label: { Image(systemName: "scope").padding(11) }
+                    if !store.family.values.compactMap(\.livePoint).isEmpty {
+                        Button {
+                            followingDriver = nil
+                            fit()
+                        } label: { Image(systemName: "scope").padding(11) }
                             .buttonStyle(.borderedProminent).padding(12)
                             .accessibilityLabel("Fit shared locations")
                     }
                 }
                 .overlay(alignment: .center) {
-                    if store.family.values.compactMap(\.point).isEmpty {
+                    if store.family.values.compactMap(\.livePoint).isEmpty {
                         Label("No live locations shared", systemImage: "location.slash")
                             .font(.subheadline.weight(.semibold)).padding(12)
                             .background(.regularMaterial, in: Capsule()).allowsHitTesting(false)
@@ -62,8 +72,21 @@ struct FamilyMapScreen: View {
                                 Text(member.name)
                                 Spacer()
                                 if position?.driving == true {
-                                    Label("Driving", systemImage: "steeringwheel").foregroundStyle(Palette.blue)
-                                } else if position?.point != nil {
+                                    if let position, position.livePoint != nil {
+                                        Button {
+                                            followingDriver = followingDriver == member.id ? nil : member.id
+                                            updateFollow()
+                                        } label: {
+                                            Label(position.drivingLabel,
+                                                  systemImage: followingDriver == member.id ? "location.fill" : "steeringwheel")
+                                                .foregroundStyle(Palette.blue)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityHint(followingDriver == member.id ? "Stops following on the map" : "Follows this driver on the map")
+                                    } else {
+                                        Text("Driving · waiting for GPS").foregroundStyle(Palette.muted)
+                                    }
+                                } else if position?.livePoint != nil {
                                     Label("Sharing", systemImage: "location.fill").foregroundStyle(Palette.muted)
                                 }
                             }.font(.subheadline)
@@ -90,11 +113,27 @@ struct FamilyMapScreen: View {
                 fitOnce()
             }
         }
-        .onChange(of: store.family) { _, _ in fitOnce() }
+        .onChange(of: store.family) { _, _ in
+            fitOnce()
+            updateFollow()
+        }
+    }
+
+    private func updateFollow() {
+        guard let followingDriver else { return }
+        guard let position = store.family[followingDriver], position.driving else {
+            self.followingDriver = nil
+            return
+        }
+        guard let point = position.livePoint else { return }
+        withAnimation(.easeInOut(duration: 0.35)) {
+            camera = .region(MKCoordinateRegion(center: point.coordinate,
+                                               latitudinalMeters: 1500, longitudinalMeters: 1500))
+        }
     }
 
     private func fitOnce() {
-        guard !initialFit, !store.family.values.compactMap(\.point).isEmpty else { return }
+        guard !initialFit, !store.family.values.compactMap(\.livePoint).isEmpty else { return }
         fit()
         initialFit = true
     }
@@ -245,6 +284,12 @@ struct GarageScreen: View {
                 Label("\(drive.topSpeed, specifier: "%.0f") km/h max", systemImage: "speedometer")
             }.font(.caption).foregroundStyle(Palette.muted)
             if drive.ended == nil {
+                Toggle("Share live drive with family", isOn: Binding(
+                    get: { tracker.sharingDriving }, set: { tracker.setDrivingShare($0) }
+                ))
+                .font(.subheadline)
+                Text("Shares your driving status, moving map position, and GPS speed while recording.")
+                    .font(.caption).foregroundStyle(Palette.muted)
                 HStack {
                     Button(tracker.recording ? "Pause" : "Resume") {
                         if tracker.recording { tracker.pause() } else { tracker.resume() }
@@ -282,7 +327,7 @@ private struct DriveStartScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var odometer = ""
     @State private var fuel = ""
-    @State private var shareStatus = true
+    @State private var shareDrive = false
 
     var body: some View {
         NavigationStack {
@@ -293,15 +338,15 @@ private struct DriveStartScreen: View {
                 } header: { Text(car.year + " " + car.title) }
                   footer: { Text("Both readings are optional. Enter them while parked.") }
                 Section {
-                    Toggle("Share driving status with family", isOn: $shareStatus)
-                } footer: { Text("This shares your driving status. To share your current position, turn on live location in Family Map.") }
+                    Toggle("Share live drive with family", isOn: $shareDrive)
+                } footer: { Text("Your family can follow your live position and GPS speed while the drive is recording. You can stop sharing during the drive.") }
             }
             .navigationTitle("Before you drive")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
-                        tracker.start(car: car, odometer: reading(odometer), fuel: percentage(fuel), shareStatus: shareStatus)
+                        tracker.start(car: car, odometer: reading(odometer), fuel: percentage(fuel), shareDrive: shareDrive)
                         if tracker.draft != nil { dismiss() }
                     }
                     .disabled(!validReading(odometer) || !validFuel(fuel))

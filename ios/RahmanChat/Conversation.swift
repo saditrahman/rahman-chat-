@@ -80,8 +80,9 @@ struct ConversationScreen: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 2) {
                         Text(store.title(chat)).font(.headline).lineLimit(1)
-                        let driving = store.family[peer.id]?.driving == true
-                        Text(driving ? "Driving" : peer.online == true ? "Online" : "Offline")
+                        let position = store.family[peer.id]
+                        let driving = position?.driving == true
+                        Text(driving ? position?.drivingLabel ?? "Driving" : peer.online == true ? "Online" : "Offline")
                             .font(.caption2).foregroundStyle(driving || peer.online == true ? .green : Palette.muted)
                     }
                 }

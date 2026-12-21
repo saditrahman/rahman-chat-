@@ -337,7 +337,7 @@ final class ChatStore: ObservableObject {
         }
         await syncReceipts(version)
         if (mapUsers > 0 || foreground), Date() >= nextFamilyRefresh {
-            nextFamilyRefresh = Date().addingTimeInterval(6)
+            nextFamilyRefresh = Date().addingTimeInterval(mapUsers > 0 || family.values.contains(where: \.driving) ? 4 : 6)
             try? await refreshFamily()
         }
     }

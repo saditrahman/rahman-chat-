@@ -45,6 +45,31 @@ struct FamilyPosition: Codable, Equatable {
     let driving: Bool
     let point: LiveMapPoint?
     let updated: Date
+    var fixTime: Date? = nil
+    var speedKPH: Double? = nil
+
+    static func snapshot(driving: Bool, sharingLocation: Bool, activeSince: Date?,
+                         latestFix: RoutePoint?, now: Date) -> FamilyPosition? {
+        let fix = latestFix.flatMap { fix in abs(fix.time.timeIntervalSince(now)) <= 20 ? fix : nil }
+        let driveFix = fix.flatMap { fix -> RoutePoint? in
+            guard driving, let activeSince, fix.time >= activeSince.addingTimeInterval(-1) else { return nil }
+            return fix
+        }
+        let sharedFix = sharingLocation ? fix : driveFix
+        guard driving || sharedFix != nil else { return nil }
+        return FamilyPosition(driving: driving, point: sharedFix.map(LiveMapPoint.init), updated: now,
+                              fixTime: sharedFix?.time, speedKPH: driveFix?.speed)
+    }
+
+    var livePoint: LiveMapPoint? {
+        guard let fixTime else { return point }
+        return abs(fixTime.timeIntervalSinceNow) <= 20 ? point : nil
+    }
+
+    var drivingLabel: String {
+        guard driving, livePoint != nil, let speedKPH, (0...300).contains(speedKPH) else { return "Driving" }
+        return "Driving · " + speedKPH.formatted(.number.precision(.fractionLength(0))) + " km/h"
+    }
 }
 
 struct FamilyEnvelope: Codable {
@@ -192,11 +217,17 @@ final class JourneyTracker: NSObject, ObservableObject, CLLocationManagerDelegat
         }
     }
 
-    func start(car: FamilyCar, odometer: Double?, fuel: Int?, shareStatus: Bool) {
+    func setDrivingShare(_ enabled: Bool) {
+        guard let draft, draft.ended == nil, sharingDriving != enabled else { return }
+        sharingDriving = enabled
+        queuePosition(force: true)
+    }
+
+    func start(car: FamilyCar, odometer: Double?, fuel: Int?, shareDrive: Bool) {
         guard draft == nil, canRequestLocation() else { return }
         draft = DriveRecord(car: car, started: Date(), startOdometer: odometer, startFuel: fuel)
         segment = 0
-        sharingDriving = shareStatus
+        sharingDriving = shareDrive
         resume()
     }
 
@@ -275,13 +306,14 @@ final class JourneyTracker: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     private func queuePosition(force: Bool = false) {
-        guard force || Date().timeIntervalSince(lastPublish) >= 12 else { return }
         let running = recording && sharingDriving && authorized
-        let point = sharingLocation && authorized && (lastFix.map { abs($0.time.timeIntervalSinceNow) <= 45 } ?? false)
-            ? lastFix.map(LiveMapPoint.init) : nil
-        if !force && !running && point == nil { return }
-        let position = (running || point != nil) ? FamilyPosition(driving: running, point: point, updated: Date()) : nil
-        lastPublish = Date()
+        let publishInterval: TimeInterval = running ? 4 : 12
+        guard force || Date().timeIntervalSince(lastPublish) >= publishInterval else { return }
+        let now = Date()
+        let position = FamilyPosition.snapshot(driving: running, sharingLocation: sharingLocation && authorized,
+                                               activeSince: activeSince, latestFix: lastFix, now: now)
+        if !force && position == nil { return }
+        lastPublish = now
         let previous = queuedPublish
         let generation = UUID()
         shareGeneration = generation
