@@ -384,6 +384,9 @@ struct StoryScreen: View {
     @State private var manuallyPaused = false
     @State private var confirmDelete = false
     @State private var deleting = false
+    @State private var showingReactions = false
+    @State private var sendingReaction = false
+    @State private var reactionError: String?
 
     init(stories: [Story], start: String) {
         self.stories = stories
@@ -391,7 +394,10 @@ struct StoryScreen: View {
     }
 
     private var story: Story? { stories.indices.contains(index) ? stories[index] : nil }
-    private var paused: Bool { holding || manuallyPaused || confirmDelete || deleting || scenePhase != .active }
+    private var paused: Bool {
+        holding || manuallyPaused || confirmDelete || deleting || showingReactions ||
+            sendingReaction || reactionError != nil || scenePhase != .active
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -432,6 +438,7 @@ struct StoryScreen: View {
             }
             .aspectRatio(9.0 / 16.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 22))
+            if let story, payload != nil { storyReactionControls(story) }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .foregroundStyle(.white).background(Palette.ink.ignoresSafeArea())
@@ -447,6 +454,21 @@ struct StoryScreen: View {
                 if progress >= 1 { move(1); return }
             }
         }
+        .task(id: story?.id) {
+            guard let story else { return }
+            while !Task.isCancelled {
+                try? await store.refreshStoryReactions(story)
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
+        .sheet(isPresented: $showingReactions) {
+            if let story { ReactionList(target: story.id).presentationDetents([.medium, .large]) }
+        }
+        .alert("Couldn’t send reaction", isPresented: Binding(
+            get: { reactionError != nil }, set: { if !$0 { reactionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { reactionError = nil }
+        } message: { Text(reactionError ?? "") }
         .confirmationDialog("Story options", isPresented: $confirmDelete) {
             Button("Delete story", role: .destructive) {
                 guard let story else { return }
@@ -457,6 +479,40 @@ struct StoryScreen: View {
                     dismiss()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func storyReactionControls(_ story: Story) -> some View {
+        let rows = store.interactionValues(story.id, kind: .reaction)
+        if story.from == store.user?.id {
+            Button {
+                showingReactions = true
+            } label: {
+                Label("Reactions (\(rows.count))", systemImage: "heart").font(.subheadline.bold())
+                    .frame(minHeight: 44)
+            }
+        } else {
+            let mine = rows.first { $0.from == store.user?.id }?.value
+            HStack(spacing: 3) {
+                ForEach(ChatReaction.allCases, id: \.self) { reaction in
+                    let selected = mine == reaction.rawValue
+                    Button {
+                        sendingReaction = true
+                        Task {
+                            defer { sendingReaction = false }
+                            do { try await store.react(reaction, to: story) }
+                            catch { reactionError = error.localizedDescription }
+                        }
+                    } label: {
+                        Text(reaction.rawValue).font(.title3).frame(minWidth: 44, minHeight: 44)
+                            .background(.white.opacity(selected ? 0.25 : 0.08), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reaction.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.disabled(sendingReaction)
+                .accessibilityElement(children: .contain).accessibilityLabel("Private story reactions")
         }
     }
 

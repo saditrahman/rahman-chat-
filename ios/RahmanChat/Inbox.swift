@@ -190,6 +190,7 @@ struct InboxScreen: View {
     private func preview(_ payload: Payload?) -> String {
         switch payload?.type {
         case "text", "sticker": payload?.value ?? "Private conversation"
+        case "poll": payload?.value.map { "Poll · " + $0 } ?? "Poll"
         case "file": "Attachment"
         case "voice": "Voice message"
         case "gif": "GIF"

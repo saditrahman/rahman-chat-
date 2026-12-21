@@ -323,7 +323,14 @@ private struct DriveEditor: View {
     @State private var fuelEnd: String
     @State private var saving = false
     @State private var speedLimit: String
-    @State private var sharing = false
+    @State private var shareMode: DriveShareMode?
+
+    private enum DriveShareMode: String, Identifiable {
+        case report, arrived
+
+        var id: String { rawValue }
+        var title: String { self == .report ? "Share driving stats" : "Share arrival" }
+    }
 
     private var limit: Int? {
         guard let value = Int(speedLimit), (1...200).contains(value) else { return nil }
@@ -376,7 +383,7 @@ private struct DriveEditor: View {
                         LabeledContent(metric.label, value: metric.value)
                     }
                     DriveReadingField(label: "Overspeed threshold (km/h)", value: $speedLimit)
-                    Button("Share stats in chat", systemImage: "paperplane") { sharing = true }
+                    Button("Share stats in chat", systemImage: "paperplane") { shareMode = .report }
                         .disabled(!validLimit || saving)
                 } header: {
                     Text("Driving stats")
@@ -402,6 +409,12 @@ private struct DriveEditor: View {
                         .chartYAxisLabel("km/h")
                         .frame(height: 125)
                         .accessibilityLabel("Recorded speed in kilometres per hour")
+                    }
+                }
+                if drive.ended != nil {
+                    Section("Arrival") {
+                        Button("I’ve arrived", systemImage: "checkmark.circle") { shareMode = .arrived }
+                            .disabled(saving)
                     }
                 }
                 Section {
@@ -444,7 +457,9 @@ private struct DriveEditor: View {
             }
         }
         .interactiveDismissDisabled(saving)
-        .sheet(isPresented: $sharing) { DriveReportShare(text: shareText) }
+        .sheet(item: $shareMode) { mode in
+            DriveReportShare(title: mode.title, text: mode == .report ? shareText : "I’ve arrived safely. ✅")
+        }
     }
 
     private var valid: Bool {
@@ -458,6 +473,7 @@ private struct DriveEditor: View {
 private struct DriveReportShare: View {
     @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
+    let title: String
     let text: String
     @State private var sending = false
     @State private var failure: String?
@@ -489,7 +505,7 @@ private struct DriveReportShare: View {
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
             .disabled(sending)
-            .navigationTitle("Share driving stats")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

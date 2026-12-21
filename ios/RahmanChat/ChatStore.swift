@@ -105,6 +105,8 @@ final class ChatStore: ObservableObject {
         return "https://rahman-chat-api.onrender.com"
     }()
 
+    @Published private var interactions: [String: [String: ChatInteraction]] = [:]
+    @Published private var updatingInteractions: Set<String> = []
     @Published private(set) var receiptStatus: [String: String] = [:]
     @Published private(set) var family: [String: FamilyPosition] = [:]
     let journeys = JourneyTracker()
@@ -234,6 +236,8 @@ final class ChatStore: ObservableObject {
         generation = UUID()
         calls.reset()
         journeys.setOwner(nil, key: nil)
+        interactions = [:]
+        updatingInteractions = []
         receiptStatus = [:]
         family = [:]
         pendingDelivery = [:]
@@ -407,6 +411,94 @@ final class ChatStore: ObservableObject {
         let result = try JSONDecoder().decode([String: Int64].self, from: data)
         guard version == generation, let through = result["through"] else { return }
         applyRemoval([], through: through, chatID: chat.id)
+    }
+
+    func interactionValues(_ target: String, kind: InteractionKind) -> [ChatInteraction] {
+        (interactions[target]?.values.filter { $0.kind == kind && $0.value != nil } ?? [])
+            .sorted { $0.from < $1.from }
+    }
+
+    func updatingInteraction(_ target: String, kind: InteractionKind) -> Bool {
+        updatingInteractions.contains(target + ":" + kind.rawValue)
+    }
+
+    func react(_ reaction: ChatReaction, to row: OpenMessage, in chat: Conversation) async throws {
+        let previous = interactionValues(row.id, kind: .reaction).first { $0.from == user?.id }?.value
+        try await updateInteraction(target: row.id, kind: .reaction,
+                                    value: previous == reaction.rawValue ? nil : reaction.rawValue,
+                                    scope: chat.id, recipients: chat.members,
+                                    path: "/chats/\(chat.id)/interactions/\(row.id)/reaction")
+    }
+
+    func vote(_ choice: Int, on row: OpenMessage, in chat: Conversation) async throws {
+        guard row.payload?.poll?.choices.indices.contains(choice) == true else { return }
+        let previous = interactionValues(row.id, kind: .vote).first { $0.from == user?.id }?.value
+        let selected = String(choice)
+        try await updateInteraction(target: row.id, kind: .vote, value: previous == selected ? nil : selected,
+                                    scope: chat.id, recipients: chat.members,
+                                    path: "/chats/\(chat.id)/interactions/\(row.id)/vote")
+    }
+
+    func react(_ reaction: ChatReaction, to story: Story) async throws {
+        guard let owner = user?.id, owner != story.from else { return }
+        let previous = interactionValues(story.id, kind: .reaction).first { $0.from == owner }?.value
+        try await updateInteraction(target: story.id, kind: .reaction,
+                                    value: previous == reaction.rawValue ? nil : reaction.rawValue,
+                                    scope: "story", recipients: [owner, story.from],
+                                    path: "/stories/\(story.id)/reactions")
+    }
+
+    func refreshStoryReactions(_ story: Story) async throws {
+        let version = generation
+        let rows: [InteractionEnvelope] = try await api().get("/stories/\(story.id)/reactions")
+        guard version == generation, !Task.isCancelled else { return }
+        applyInteractions(rows, scope: "story")
+    }
+
+    func refreshChatInteractions(_ chat: Conversation) async {
+        let version = generation
+        let ids = (histories[chat.id] ?? []).filter { $0.payload != nil }.map(\.id)
+        guard let api = try? api() else { return }
+        for start in stride(from: 0, to: ids.count, by: 40) {
+            guard version == generation, !Task.isCancelled, selected?.id == chat.id else { return }
+            let targets = Array(ids[start..<min(start + 40, ids.count)])
+            guard let data = try? await api.send("/chats/\(chat.id)/interactions/query", ["targets": targets]),
+                  let rows = try? JSONDecoder().decode([InteractionEnvelope].self, from: data),
+                  version == generation, !Task.isCancelled else { return }
+            applyInteractions(rows, scope: chat.id)
+        }
+    }
+
+    private func updateInteraction(target: String, kind: InteractionKind, value: String?, scope: String,
+                                   recipients: [String], path: String) async throws {
+        let key = target + ":" + kind.rawValue
+        guard let owner = user?.id, updatingInteractions.insert(key).inserted else { return }
+        let version = generation
+        defer { if version == generation { updatingInteractions.remove(key) } }
+        let box = try seal(InteractionValue(value: value), to: recipients,
+                           label: interactionLabel(scope, target, kind, owner))
+        let data = try await api().send(path, MessageRequest(box: box), method: "PUT")
+        let row = try JSONDecoder().decode(InteractionEnvelope.self, from: data)
+        guard version == generation else { return }
+        applyInteractions([row], scope: scope)
+    }
+
+    private func applyInteractions(_ rows: [InteractionEnvelope], scope: String) {
+        var updated = interactions
+        var changed = false
+        for row in rows where row.revision > (updated[row.target]?[row._id]?.revision ?? 0) {
+            guard let clear: InteractionValue = try? unseal(row.box, from: row.from,
+                label: interactionLabel(scope, row.target, row.kind, row.from)) else { continue }
+            updated[row.target, default: [:]][row._id] = ChatInteraction(
+                id: row._id, from: row.from, kind: row.kind, value: clear.value, revision: row.revision
+            )
+            changed = true
+        }
+        if changed { interactions = updated }
+    }
+
+    private func interactionLabel(_ scope: String, _ target: String, _ kind: InteractionKind, _ owner: String) -> String {
+        ["interaction", scope, target, kind.rawValue, owner].joined(separator: ":")
     }
 
     func send(_ payload: Payload, to chat: Conversation, refreshHistory: Bool = true) async throws {

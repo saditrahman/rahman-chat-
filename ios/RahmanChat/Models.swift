@@ -46,6 +46,57 @@ struct Payload: Codable {
     var theme: String? = nil
     var duration: Int? = nil
     var art: StoryArt? = nil
+    var poll: ChatPoll? = nil
+}
+
+struct ChatPoll: Codable {
+    let choices: [String]
+
+    var isValid: Bool {
+        (2...6).contains(choices.count)
+            && choices.allSatisfy { !$0.isEmpty && $0.count <= 70 }
+            && Set(choices.map { $0.lowercased() }).count == choices.count
+    }
+}
+
+enum InteractionKind: String, Codable {
+    case reaction, vote
+}
+
+enum ChatReaction: String, CaseIterable {
+    case heart = "❤️", like = "👍", laugh = "😂", wow = "😮", sad = "😢", celebrate = "🎉"
+
+    var title: String {
+        switch self {
+        case .heart: "Love"
+        case .like: "Like"
+        case .laugh: "Laugh"
+        case .wow: "Surprised"
+        case .sad: "Sad"
+        case .celebrate: "Celebrate"
+        }
+    }
+}
+
+struct InteractionEnvelope: Decodable {
+    let _id: String
+    let from: String
+    let target: String
+    let kind: InteractionKind
+    let box: Envelope
+    let revision: Int
+}
+
+struct InteractionValue: Codable {
+    let value: String?
+}
+
+struct ChatInteraction: Identifiable {
+    let id: String
+    let from: String
+    let kind: InteractionKind
+    let value: String?
+    let revision: Int
 }
 
 struct StoryArt: Codable {

@@ -16,6 +16,8 @@ struct ConversationScreen: View {
     @State private var confirmLocation = false
     @State private var removing: OpenMessage?
     @State private var confirmsRemoval = false
+    @State private var creatingPoll = false
+    @State private var viewingReactions: OpenMessage?
     @StateObject private var recorder = VoiceRecorder()
     @StateObject private var locator = SingleLocation()
 
@@ -35,9 +37,21 @@ struct ConversationScreen: View {
                                                    description: Text("Send a message to \(store.title(chat))."))
                         }
                         ForEach(rows) { row in
-                            MessageRow(row: row, own: row.message.from == store.user?.id,
+                            MessageRow(row: row, chat: chat, own: row.message.from == store.user?.id,
                                        member: store.member(row.message.from), receipt: store.receiptStatus[row.id] ?? "Sent")
                                 .contextMenu {
+                                    if row.payload != nil {
+                                        Menu("React", systemImage: "face.smiling") {
+                                            ForEach(ChatReaction.allCases, id: \.self) { reaction in
+                                                Button("\(reaction.rawValue) \(reaction.title)") {
+                                                    store.perform { try await store.react(reaction, to: row, in: chat) }
+                                                }
+                                            }
+                                        }.disabled(store.updatingInteraction(row.id, kind: .reaction))
+                                        if !store.interactionValues(row.id, kind: .reaction).isEmpty {
+                                            Button("View reactions", systemImage: "person.2") { viewingReactions = row }
+                                        }
+                                    }
                                     Button("Remove message", systemImage: "trash", role: .destructive) {
                                         removing = row
                                         confirmsRemoval = true
@@ -92,7 +106,17 @@ struct ConversationScreen: View {
             store.selected = chat
             try? await store.load(chat)
         }
+        .task(id: chat.id) {
+            while !Task.isCancelled {
+                await store.refreshChatInteractions(chat)
+                do { try await Task.sleep(for: .milliseconds(1700)) } catch { return }
+            }
+        }
         .sheet(isPresented: $stickers) { StickerPicker { send($0) } }
+        .sheet(isPresented: $creatingPoll) { NewChatPoll(chat: chat) }
+        .sheet(item: $viewingReactions) { row in
+            ReactionList(target: row.id)
+        }
         .sheet(isPresented: $details) { ConversationDetails(chat: chat) }
         .fileImporter(isPresented: $attach, allowedContentTypes: [.item]) { result in
             store.perform {
@@ -173,6 +197,7 @@ struct ConversationScreen: View {
                     }
                 }
                 tool("location", "Share location") { confirmLocation = true }
+                tool("chart.bar.xaxis", "Create poll") { creatingPoll = true }
                 Spacer()
                 Label("Encrypted", systemImage: "lock").font(.caption2).foregroundStyle(Palette.muted)
             }
@@ -235,7 +260,9 @@ private struct ConversationDetails: View {
 }
 
 private struct MessageRow: View {
+    @EnvironmentObject private var store: ChatStore
     let row: OpenMessage
+    let chat: Conversation
     let own: Bool
     let member: Member?
     let receipt: String
@@ -257,6 +284,7 @@ private struct MessageRow: View {
                     .foregroundStyle(own ? .white : Palette.ink)
                     .background(own ? Palette.blue : .white, in: RoundedRectangle(cornerRadius: 13))
                     .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(own ? .clear : Palette.line) }
+                if row.payload != nil { reactionChips }
                 if own {
                     Label(receipt, systemImage: receipt == "Seen" ? "checkmark.circle.fill" : "checkmark")
                         .font(.caption2).foregroundStyle(receipt == "Seen" ? Palette.blue : Palette.muted)
@@ -267,11 +295,41 @@ private struct MessageRow: View {
         .fileExporter(isPresented: $save, document: file, contentType: .data, defaultFilename: fileName) { _ in file = nil }
     }
 
+    @ViewBuilder private var reactionChips: some View {
+        let reactions = store.interactionValues(row.id, kind: .reaction)
+        let grouped = Dictionary(grouping: reactions) { $0.value ?? "" }
+        if !grouped.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(ChatReaction.allCases, id: \.self) { reaction in
+                    if let people = grouped[reaction.rawValue], !people.isEmpty {
+                        let mine = people.contains { $0.from == store.user?.id }
+                        Button {
+                            store.perform { try await store.react(reaction, to: row, in: chat) }
+                        } label: {
+                            Text("\(reaction.rawValue) \(people.count)")
+                                .font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 4)
+                                .background(mine ? Palette.blue.opacity(0.15) : .white, in: Capsule())
+                                .overlay { Capsule().strokeBorder(mine ? Palette.blue : Palette.line) }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.updatingInteraction(row.id, kind: .reaction))
+                        .accessibilityLabel("\(reaction.title), \(people.count)")
+                        .accessibilityAddTraits(mine ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var message: some View {
         if let payload = row.payload {
             switch payload.type {
             case "text":
                 Text(payload.value ?? "").font(.subheadline).textSelection(.enabled)
+            case "poll":
+                if let poll = payload.poll, poll.isValid {
+                    ChatPollCard(chat: chat, row: row, question: payload.value ?? "Poll", poll: poll, own: own)
+                }
             case "sticker":
                 Text(payload.value ?? "").font(.largeTitle)
             case "gif":
@@ -314,6 +372,136 @@ private struct MessageRow: View {
                 Text("Unsupported message").font(.subheadline)
             }
         } else { Text("This message could not be verified.").font(.subheadline) }
+    }
+}
+
+private struct ChatPollCard: View {
+    @EnvironmentObject private var store: ChatStore
+    let chat: Conversation
+    let row: OpenMessage
+    let question: String
+    let poll: ChatPoll
+    let own: Bool
+
+    var body: some View {
+        let votes = store.interactionValues(row.id, kind: .vote).filter { vote in
+            guard let value = vote.value, let index = Int(value) else { return false }
+            return poll.choices.indices.contains(index) && chat.members.contains(vote.from)
+        }
+        let selected = votes.first { $0.from == store.user?.id }?.value
+        VStack(alignment: .leading, spacing: 8) {
+            Label(question, systemImage: "chart.bar.xaxis").font(.subheadline.bold())
+            ForEach(poll.choices.indices, id: \.self) { index in
+                let choice = poll.choices[index]
+                let key = String(index)
+                let count = votes.filter { $0.value == key }.count
+                let mine = selected == key
+                Button {
+                    store.perform { try await store.vote(index, on: row, in: chat) }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: mine ? "checkmark.circle.fill" : "circle")
+                        Text(choice).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(count, format: .number).monospacedDigit()
+                    }
+                    .font(.footnote).padding(8)
+                    .background(own ? .white.opacity(0.15) : Palette.wash, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.updatingInteraction(row.id, kind: .vote))
+                .accessibilityLabel("\(choice), \(count) votes")
+                .accessibilityAddTraits(mine ? .isSelected : [])
+            }
+            Text(votes.count == 1 ? "1 vote" : "\(votes.count) votes").font(.caption)
+        }.frame(minWidth: 182, maxWidth: 285, alignment: .leading)
+    }
+}
+
+private struct NewChatPoll: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+    let chat: Conversation
+    @State private var question = ""
+    @State private var choices = [Choice(), Choice()]
+    @State private var sending = false
+    @State private var error: String?
+
+    private struct Choice: Identifiable {
+        let id = UUID()
+        var text = ""
+    }
+
+    var body: some View {
+        let title = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let poll = ChatPoll(choices: choices.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) })
+        NavigationStack {
+            Form {
+                Section("Question") { TextField("What should we decide?", text: $question) }
+                Section {
+                    ForEach($choices) { $choice in
+                        HStack {
+                            TextField("Option", text: $choice.text)
+                            if choices.count > 2 {
+                                Button("Remove option", systemImage: "minus.circle", role: .destructive) {
+                                    let id = choice.id
+                                    choices.removeAll { $0.id == id }
+                                }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                    if choices.count < 6 {
+                        Button("Add option", systemImage: "plus") { choices.append(Choice()) }
+                    }
+                } header: { Text("Options") }
+                  footer: { Text("Add 2–6 distinct options. Each person can cast one vote and change it later.") }
+                if let error { Text(error).foregroundStyle(.red) }
+            }.disabled(sending)
+            .navigationTitle("New poll").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(sending)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(sending ? "Posting…" : "Post") {
+                        sending = true
+                        Task {
+                            defer { sending = false }
+                            do {
+                                try await store.send(Payload(type: "poll", value: title, poll: poll),
+                                                     to: chat, refreshHistory: false)
+                                dismiss()
+                            } catch { self.error = error.localizedDescription }
+                        }
+                    }.disabled(sending || title.isEmpty || title.count > 160 || !poll.isValid)
+                }
+            }
+        }.interactiveDismissDisabled(sending)
+    }
+}
+
+struct ReactionList: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+    let target: String
+
+    var body: some View {
+        let rows = store.interactionValues(target, kind: .reaction)
+        NavigationStack {
+            List {
+                if rows.isEmpty { Text("No reactions yet").foregroundStyle(Palette.muted) }
+                ForEach(rows) { row in
+                    if let value = row.value, let reaction = ChatReaction(rawValue: value) {
+                        HStack {
+                            MemberAvatar(member: store.member(row.from), size: 31)
+                            Text(row.from == store.user?.id ? "You" : store.member(row.from)?.name ?? "Member")
+                            Spacer()
+                            Text(reaction.rawValue).accessibilityLabel(reaction.title)
+                        }
+                    }
+                }
+            }.navigationTitle("Reactions").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+        }
     }
 }
 

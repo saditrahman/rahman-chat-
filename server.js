@@ -32,6 +32,12 @@ const patch = async (name, id, data, match = {}) => {
   return 1;
 };
 const del = async (name, id) => db ? db.collection(name).deleteOne({_id:id}) : table(name).delete(id);
+async function deleteInteractions(scope,target) {
+  if (db) await db.collection('interactions').deleteMany({scope,target});
+  else for (const [id,row] of table('interactions')) {
+    if (row.scope===scope && row.target===target) table('interactions').delete(id);
+  }
+}
 const list = async (name, query, test, sort, limit=100) => db ?
   db.collection(name).find(query).sort(sort).limit(limit).toArray() :
   Array.from(table(name).values()).filter(test).sort((a,b) => {
@@ -69,6 +75,8 @@ if (db) {
   await db.collection('messages').createIndex({chat:1,time:-1,_id:-1});
   await db.collection('receipts').createIndex({chat:1,message:1});
   await db.collection('clearedChats').createIndex({owner:1});
+  await db.collection('interactions').createIndex({scope:1,target:1});
+  await db.collection('interactions').createIndex({expires:1},{expireAfterSeconds:0});
   await db.collection('drives').createIndex({owner:1,ownerKey:1,_id:1});
 }
 if (process.argv.includes('--invite')) {
@@ -231,6 +239,7 @@ app.delete('/api/chats/:id/messages/:message',async(req,res)=>{
       const {box,...metadata}=table('messages').get(message);
       table('messages').set(message,{...metadata,removed:true});
     }
+    await deleteInteractions(row.chat,message);
   } else if (db) {
     await db.collection('messages').updateOne({_id:message},{$addToSet:{hiddenFor:owner}});
   } else {
@@ -239,6 +248,46 @@ app.delete('/api/chats/:id/messages/:message',async(req,res)=>{
   }
   res.sendStatus(204);
 });
+const interactionView = ({_id,from,target,kind,box,revision}) => ({_id,from,target,kind,box,revision});
+async function writeInteraction(scope,target,kind,from,box,expiration) {
+  const _id=digest(JSON.stringify([scope,target,kind,from]));
+  const fields={scope,target,kind,from,box,...(expiration ? {expires:expiration} : {})};
+  if (db) {
+    return db.collection('interactions').findOneAndUpdate({_id},{$set:fields,$inc:{revision:1}},
+      {upsert:true,returnDocument:'after'});
+  }
+  const row={_id,...fields,revision:(table('interactions').get(_id)?.revision ?? 0)+1};
+  table('interactions').set(_id,row);
+  return row;
+}
+const smallInteractionBox = (box,recipients) => boxValid(box,recipients) && text(box.data,2048);
+app.post('/api/chats/:id/interactions/query',async(req,res)=>{
+  const {targets}=req.body;
+  if (!Array.isArray(targets) || targets.length>40 || !targets.every(secret)) return res.sendStatus(400);
+  const owner=req.user._id, chat=req.chat._id;
+  const through=(await get('clearedChats',clearKey(owner,chat)))?.through ?? 0;
+  const messages=await list('messages',{
+    chat,_id:{$in:targets},time:{$gt:through},removed:{$ne:true},hiddenFor:{$ne:owner}
+  },row=>row.chat===chat && targets.includes(row._id) && row.time>through && !row.removed &&
+    !row.hiddenFor?.includes(owner),{},40);
+  const visible=messages.map(row=>row._id);
+  const rows=await list('interactions',{scope:chat,target:{$in:visible}},
+    row=>row.scope===chat && visible.includes(row.target),{},visible.length*req.chat.members.length*2 || 1);
+  res.json(rows.map(interactionView));
+});
+app.put('/api/chats/:id/interactions/:target/:kind',async(req,res)=>{
+  const {target,kind}=req.params, {box}=req.body;
+  const chat=req.chat._id, owner=req.user._id;
+  if (!secret(target) || !['reaction','vote'].includes(kind) ||
+      !smallInteractionBox(box,req.chat.members)) return res.sendStatus(400);
+  const [message,clear]=await Promise.all([
+    get('messages',target),get('clearedChats',clearKey(owner,chat))
+  ]);
+  if (!message || message.chat!==chat || message.removed || message.hiddenFor?.includes(owner) ||
+      message.time<=(clear?.through ?? 0)) return res.sendStatus(404);
+  res.json(interactionView(await writeInteraction(chat,target,kind,owner,box)));
+});
+
 app.post('/api/chats/:id/receipts',async(req,res)=>{
   const {delivered=[],seen=[],check=[],visibility}=req.body;
   if (![delivered,seen,check,...(visibility===undefined?[]:[visibility])].every(ids=>Array.isArray(ids) && ids.length<=100 && ids.every(secret))) return res.sendStatus(400);
@@ -333,7 +382,26 @@ app.delete('/api/stories/:id',async(req,res)=>{
   const story=await get('stories',req.params.id);
   if (story?.from!==req.user._id) return res.sendStatus(404);
   await del('stories',story._id);
+  await deleteInteractions('story',story._id);
   res.sendStatus(204);
+});
+async function activeStory(req,res,next) {
+  const story=await get('stories',req.params.story);
+  if (!story || story.expires<=new Date() || !story.audience.includes(req.user._id)) return res.sendStatus(404);
+  req.story=story;
+  next();
+}
+app.get('/api/stories/:story/reactions',activeStory,async(req,res)=>{
+  const story=req.story, owner=req.user._id;
+  const ownStory=story.from===owner;
+  const rows=await list('interactions',{scope:'story',target:story._id,...(ownStory ? {} : {from:owner})},
+    row=>row.scope==='story' && row.target===story._id && (ownStory || row.from===owner),{},story.audience.length);
+  res.json(rows.map(interactionView));
+});
+app.put('/api/stories/:story/reactions',activeStory,async(req,res)=>{
+  const story=req.story, owner=req.user._id, {box}=req.body;
+  if (story.from===owner || !smallInteractionBox(box,[owner,story.from])) return res.sendStatus(400);
+  res.json(interactionView(await writeInteraction('story',story._id,'reaction',owner,box,story.expires)));
 });
 app.post('/api/chats/:id/signal',async (req,res)=>{
   const {to,call,type,data} = req.body;
