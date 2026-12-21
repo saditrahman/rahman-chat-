@@ -693,16 +693,58 @@ final class ChatStore: ObservableObject {
         return OpenMessage(message: row, payload: payload)
     }
 
+    func needsFingerprintApproval(_ member: Member) -> Bool {
+        guard member.id != user?.id, let key = member.key, let slot = fingerprintSlot(for: member.id),
+              let pinned = UserDefaults.standard.string(forKey: slot) else { return false }
+        return pinned != Privacy.fingerprint(key)
+    }
+
+    func approveFingerprint(_ displayed: Member, entered: String) async throws {
+        guard let key = displayed.key, needsFingerprintApproval(displayed),
+              let slot = fingerprintSlot(for: displayed.id) else {
+            throw AppError("This fingerprint can’t be approved. Reopen the member’s details.")
+        }
+        let expected = Privacy.fingerprint(key)
+        guard entered.filter({ !$0.isWhitespace }).uppercased() == expected.filter({ !$0.isWhitespace }).uppercased() else {
+            throw AppError("The fingerprints don’t match. Check the one shown on the member’s phone.")
+        }
+        let version = generation
+        let directory: [Member] = try await api().get("/directory")
+        guard version == generation else { throw CancellationError() }
+        guard directory.first(where: { $0.id == displayed.id })?.key == key else {
+            throw AppError("The key changed again. Reopen the member’s details and compare the new fingerprint.")
+        }
+        users = directory
+        UserDefaults.standard.set(expected, forKey: slot)
+        for (chatID, rows) in histories {
+            if rows.contains(where: { $0.message.from == displayed.id && $0.payload == nil }) {
+                histories[chatID] = rows.map { row in
+                    row.message.from == displayed.id && row.payload == nil ? decode(row.message, chatID: chatID) : row
+                }
+            }
+        }
+        for (chatID, row) in previews where row.message.from == displayed.id && row.payload == nil {
+            previews[chatID] = decode(row.message, chatID: chatID)
+        }
+    }
+
+    private func fingerprintSlot(for memberID: String) -> String? {
+        guard let owner = user?.id, let origin = connection?.address else { return nil }
+        return "fingerprint:\(origin.absoluteString):\(owner):\(memberID)"
+    }
+
     private func verify(_ member: Member) throws {
-        guard let key = member.key, let owner = user?.id, let origin = connection?.address else {
+        guard let key = member.key, let slot = fingerprintSlot(for: member.id) else {
             throw AppError("\(member.name) needs to activate their invitation first.")
         }
-        let slot = "fingerprint:\(origin.absoluteString):\(owner):\(member.id)"
-        let value = Privacy.fingerprint(key)
-        if let pinned = UserDefaults.standard.string(forKey: slot), pinned != value {
-            throw AppError("\(member.name)’s encryption key changed. Compare safety fingerprints.")
+        if member.id == user?.id {
+            guard try identity?.publicKeys() == key else { throw AppError("Your account’s encryption key does not match this device.") }
+            return
         }
-        UserDefaults.standard.set(value, forKey: slot)
+        if needsFingerprintApproval(member) {
+            throw AppError("\(member.name)’s encryption key changed. Open Conversation info to compare fingerprints.")
+        }
+        UserDefaults.standard.set(Privacy.fingerprint(key), forKey: slot)
     }
 
     private func seal<T: Encodable>(_ value: T, to ids: [String], label: String) throws -> Envelope {

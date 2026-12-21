@@ -244,19 +244,62 @@ private struct ConversationDetails: View {
             }.navigationTitle("Conversation info")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
                 .sheet(item: $fingerprint) { member in
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(member.name).font(.title2.bold())
-                        if !member.bio.isEmpty { Text(member.bio) }
-                        Text("Safety fingerprint").font(.headline)
-                        Text("Compare this fingerprint with the member through a trusted channel.")
-                            .font(.subheadline)
-                        if let key = member.key {
-                            Text(Privacy.fingerprint(key)).font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-                        } else { Text("Invitation pending") }
-                    }.padding(25).presentationDetents([.medium])
+                    SafetyFingerprintScreen(member: member)
                 }
         }
+    }
+}
+
+private struct SafetyFingerprintScreen: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+    let member: Member
+    @State private var entered = ""
+    @State private var approving = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Safety fingerprint") {
+                    if let key = member.key {
+                        Text(Privacy.fingerprint(key))
+                            .font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                    } else {
+                        Text("Invitation pending")
+                    }
+                }
+                if store.needsFingerprintApproval(member) {
+                    Section {
+                        Text("Ask \(member.name) to open Conversation info on their own phone and tap their own name. Compare in person or over a trusted channel.")
+                        TextField("Fingerprint from their phone", text: $entered, axis: .vertical)
+                            .font(.system(.footnote, design: .monospaced))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button(approving ? "Verifying…" : "Verify and accept key") {
+                            approving = true
+                            error = nil
+                            Task {
+                                defer { approving = false }
+                                do {
+                                    try await store.approveFingerprint(member, entered: entered)
+                                    dismiss()
+                                } catch is CancellationError {
+                                } catch { self.error = error.localizedDescription }
+                            }
+                        }.disabled(approving || entered.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        if let error { Text(error).foregroundStyle(.red) }
+                    } header: { Text("Encryption key changed") }
+                } else if member.id == store.user?.id {
+                    Text("Show this fingerprint to the other person in person or over a trusted channel.")
+                } else {
+                    Text("Compare this fingerprint with the member through a trusted channel.")
+                }
+            }
+            .navigationTitle(member.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.disabled(approving) }
+        }
+        .interactiveDismissDisabled(approving)
     }
 }
 
